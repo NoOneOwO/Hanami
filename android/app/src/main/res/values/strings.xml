@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Sakura Garden</string>
+    <string name="title_activity_main">Sakura Garden</string>
+    <string name="package_name">com.sakuragarden.app</string>
+    <string name="custom_url_scheme">com.sakuragarden.app</string>
+</resources>

@@ -1,0 +1,29 @@
+node_modules
+dist
+dist-ssr
+.env
+.env.*
+!.env.example
+.dev-server.log
+.dev-*.log
+.DS_Store
+*.tsbuildinfo
+
+# Local build output and tool state
+artifacts/
+.vercel/
+.cloud-attachments/
+.freebuff/
+
+# Android / Gradle build output and local machine state
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/capacitor-cordova-android-plugins/build/
+.gradle/
+
+# Signing material must never be committed
+*.jks
+*.keystore
+keystore.properties
