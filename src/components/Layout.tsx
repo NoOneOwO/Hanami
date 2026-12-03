@@ -12,26 +12,38 @@ import {
   Settings2,
   Trees,
   TriangleAlert,
+  Trophy,
+  UserRound,
+  Users,
   X,
   Home as HomeIcon,
 } from 'lucide-react'
 import { useStore } from '../store/AppStore'
 import { useUi, type PageKey } from '../store/UiProvider'
+import { SPRING_SNAP } from '../lib/motion'
 import { SpringGarden } from './SpringGarden'
 import { SyncBadge } from './SyncBadge'
+import { UserAvatar } from './UserAvatar'
 import { cx } from '../lib/utils'
 
 const NAV: Array<{ key: PageKey; label: string; icon: typeof HomeIcon; short: string }> = [
   { key: 'home', label: 'Home', icon: HomeIcon, short: 'Home' },
   { key: 'tasks', label: 'My Tasks', icon: ListTodo, short: 'Tasks' },
-  { key: 'calendar', label: 'Calendar', icon: CalendarDays, short: 'Calendar' },
   { key: 'forest', label: 'My Forest', icon: Trees, short: 'Forest' },
-  { key: 'analytics', label: 'Analytics', icon: BarChart3, short: 'Stats' },
-  { key: 'settings', label: 'Settings', icon: Settings2, short: 'Settings' },
+  { key: 'arena', label: 'Arena', icon: Trophy, short: 'Arena' },
+  { key: 'profile', label: 'Profile', icon: UserRound, short: 'You' },
+]
+
+/** Kept out of the main bar so the first screen stays calm. */
+const MORE: Array<{ key: PageKey; label: string; icon: typeof HomeIcon }> = [
+  { key: 'calendar', label: 'Calendar', icon: CalendarDays },
+  { key: 'analytics', label: 'Analytics', icon: BarChart3 },
+  { key: 'people', label: 'Gardeners', icon: Users },
+  { key: 'settings', label: 'Settings', icon: Settings2 },
 ]
 
 function Sidebar() {
-  const { state } = useStore()
+  const { state, user } = useStore()
   const { page, navigate, openComposer } = useUi()
   const completed = state.tasks.filter((t) => t.completed).length
 
@@ -63,7 +75,7 @@ function Sidebar() {
               key={key}
               onClick={() => navigate(key)}
               className={cx(
-                'relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-[13.5px] transition-colors duration-300 ring-soft',
+                'press relative flex items-center gap-3 rounded-xl px-3 py-2.5 text-[13.5px] transition-colors duration-200 ring-soft',
                 active ? 'text-white' : 'text-mist-400 hover:bg-white/[0.05] hover:text-mist-100',
               )}
             >
@@ -74,11 +86,17 @@ function Sidebar() {
                   transition={{ type: 'spring', stiffness: 360, damping: 32 }}
                 />
               )}
-              <Icon
-                size={16.5}
-                strokeWidth={1.7}
-                className={cx('relative', active && 'text-[rgb(var(--accent-rgb))]')}
-              />
+              <motion.span
+                className="relative flex"
+                animate={{ scale: active ? 1.1 : 1 }}
+                transition={SPRING_SNAP}
+              >
+                <Icon
+                  size={16.5}
+                  strokeWidth={1.7}
+                  className={cx(active && 'text-[rgb(var(--accent-rgb))]')}
+                />
+              </motion.span>
               <span className="relative font-normal">{label}</span>
               {key === 'tasks' && state.tasks.filter((t) => !t.completed).length > 0 && (
                 <span className="relative ml-auto rounded-full bg-white/8 px-1.5 py-0.5 text-[10px] text-mist-400">
@@ -90,12 +108,54 @@ function Sidebar() {
         })}
       </nav>
 
-      <button onClick={() => openComposer()} className="btn btn-primary mt-6 w-full">
+      <div className="mt-4 border-t border-[rgba(146,112,104,0.14)] pt-3">
+        <p className="px-3 pb-1 text-[9px] uppercase tracking-[0.2em] text-mist-600">Also</p>
+        <div className="flex flex-col gap-0.5">
+          {MORE.map(({ key, label, icon: Icon }) => (
+            <button
+              key={key}
+              onClick={() => navigate(key)}
+              className={cx(
+                'flex items-center gap-2.5 rounded-lg px-3 py-1.5 text-[11.5px] transition-colors',
+                page === key ? 'text-white' : 'text-mist-500 hover:text-mist-200',
+              )}
+            >
+              <Icon size={13} strokeWidth={1.7} className={cx(page === key && 'text-[rgb(var(--accent-rgb))]')} />
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <button onClick={() => openComposer()} className="btn btn-primary mt-5 w-full">
         <Plus size={16} strokeWidth={2.2} />
         New task
       </button>
 
       <div className="mt-auto space-y-3 pt-6">
+        {user && (
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => navigate('profile')}
+              className="flex min-w-0 flex-1 items-center gap-2.5 rounded-xl border border-white/8 bg-white/[0.03] px-2.5 py-2 text-left transition hover:border-white/16"
+            >
+              <UserAvatar src={user.avatar} name={user.displayName || user.username} size={28} />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[11.5px] text-mist-100">
+                  {user.displayName || user.username}
+                </span>
+                <span className="block truncate text-[9.5px] text-mist-500">@{user.username}</span>
+              </span>
+            </button>
+            <button
+              onClick={() => navigate('settings')}
+              aria-label="Settings"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-white/8 text-mist-500 transition hover:text-white"
+            >
+              <Settings2 size={13} />
+            </button>
+          </div>
+        )}
         <button
           onClick={() => navigate('forest')}
           className="group w-full rounded-2xl border border-[rgba(146,160,120,0.24)] bg-[linear-gradient(160deg,rgba(238,246,229,0.9),rgba(252,235,237,0.7))] p-3.5 text-left transition hover:border-[rgba(146,160,120,0.42)]"
@@ -164,7 +224,7 @@ function MobileNav() {
                 onClick={() => navigate(key)}
                 aria-current={active ? 'page' : undefined}
                 className={cx(
-                  'relative flex flex-1 flex-col items-center gap-1 rounded-xl py-1.5 text-[9.5px] tracking-wide transition-colors',
+                  'press relative flex flex-1 flex-col items-center gap-1 rounded-xl py-1.5 text-[9.5px] tracking-wide transition-colors',
                   active ? 'text-white' : 'text-mist-500',
                 )}
               >
@@ -175,11 +235,17 @@ function MobileNav() {
                     transition={{ type: 'spring', stiffness: 380, damping: 34 }}
                   />
                 )}
-                <Icon
-                  size={17}
-                  strokeWidth={active ? 2 : 1.6}
-                  className={cx('relative', active && 'text-[rgb(var(--accent-rgb))]')}
-                />
+                <motion.span
+                  className="relative flex"
+                  animate={{ scale: active ? 1.12 : 1, y: active ? -1 : 0 }}
+                  transition={SPRING_SNAP}
+                >
+                  <Icon
+                    size={17}
+                    strokeWidth={active ? 2 : 1.6}
+                    className={cx(active && 'text-[rgb(var(--accent-rgb))]')}
+                  />
+                </motion.span>
                 <span className="relative">{short}</span>
               </button>
             )
@@ -209,10 +275,10 @@ function Toasts() {
             <motion.div
               key={toast.id}
               layout
-              initial={{ opacity: 0, y: 16, scale: 0.97 }}
+              initial={{ opacity: 0, y: 18, scale: 0.96 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, x: 24, scale: 0.97 }}
-              transition={{ type: 'spring', stiffness: 380, damping: 30 }}
+              exit={{ opacity: 0, y: 14, scale: 0.97 }}
+              transition={{ type: 'spring', duration: 0.42, bounce: 0.18 }}
               className={cx(
                 'glass-deep pointer-events-auto flex items-start gap-3 rounded-2xl border px-3.5 py-3',
                 tone.ring,
@@ -246,6 +312,14 @@ export function Layout({ children }: { children: ReactNode }) {
   return (
     <div className="relative min-h-screen">
       <SpringGarden />
+      {/* Soft bloom behind the page surface; it breathes instead of fading. */}
+      <div className="pointer-events-none fixed inset-0 -z-10 overflow-hidden" aria-hidden>
+        <div className="breathe absolute -left-24 top-[-8%] h-[46vh] w-[46vh] rounded-full bg-[radial-gradient(circle,rgba(255,240,205,0.5),transparent_68%)]" />
+        <div
+          className="breathe absolute -right-24 bottom-[-12%] h-[52vh] w-[52vh] rounded-full bg-[radial-gradient(circle,rgba(238,180,194,0.32),transparent_70%)]"
+          style={{ animationDelay: '-4s' }}
+        />
+      </div>
       <div className="mx-auto flex w-full max-w-[1440px]">
         <Sidebar />
         <div className="flex min-w-0 flex-1 flex-col">

@@ -39,12 +39,6 @@ jobs:
         run: npm run typecheck
 
       - name: Build web app
-        # The Supabase URL and anon key are public client values. They are
-        # stored as repository secrets so the APK talks to the right project;
-        # both are optional, and the app shows its setup screen without them.
-        env:
-          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
-          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
         run: npm run build
 
       - name: Java 21

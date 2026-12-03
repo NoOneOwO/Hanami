@@ -3,8 +3,10 @@ import { format, isPast, isToday, parseISO } from 'date-fns'
 import { motion } from 'framer-motion'
 import {
   ArrowRight,
+  BarChart3,
   BellRing,
   CalendarClock,
+  CalendarDays,
   CheckCircle2,
   Flame,
   Leaf,
@@ -215,6 +217,12 @@ export function HomePage() {
               </Button>
               <Button variant="soft" size="sm" onClick={() => navigate('tasks')} icon={<ArrowRight size={13} />}>
                 All tasks
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => navigate('calendar')} icon={<CalendarDays size={13} />}>
+                Calendar
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => navigate('analytics')} icon={<BarChart3 size={13} />}>
+                Stats
               </Button>
             </div>
           </div>

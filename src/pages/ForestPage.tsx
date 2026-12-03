@@ -1,15 +1,17 @@
 import { useMemo, useState } from 'react'
 import { format, isSameDay, parseISO, subDays } from 'date-fns'
 import { AnimatePresence, motion } from 'framer-motion'
-import { ArrowRight, CalendarDays, Leaf, Sparkles, Sprout, TreePine, Trees, TrendingUp, X } from 'lucide-react'
+import { ArrowRight, CalendarDays, Leaf, Sparkles, Sprout, TreePine, Trees, TrendingUp, TriangleAlert, X } from 'lucide-react'
 import type { Tree } from '../types'
 import { useStore } from '../store/AppStore'
 import { useUi } from '../store/UiProvider'
 import { ForestScene } from '../components/ForestScene'
 import { TreeShape } from '../components/TreeShape'
-import { Button, ProgressBar } from '../components/ui'
+import { Button, Modal, ProgressBar } from '../components/ui'
 import { TREE_LABEL, earnedMilestones, forestCounts, MILESTONES, nextMilestone } from '../lib/forest'
-import { PLANT_LABEL } from '../lib/importance'
+import { DEMO_FOREST } from '../lib/demoForest'
+import { SPECIES, SPECIES_ORDER } from '../lib/species'
+import { pointsForTree, scoreFor } from '../lib/score'
 import { cx, percent } from '../lib/utils'
 
 function streakDays(dates: string[]): number {
@@ -30,9 +32,27 @@ export function ForestPage() {
   const { state, seedExamples } = useStore()
   const { navigate, openTask, openComposer } = useUi()
   const [selected, setSelected] = useState<Tree | null>(null)
+  const [preview, setPreview] = useState(false)
+  // 0 walks the whole year; 1–12 isolates one month of the record.
+  const [month, setMonth] = useState(0)
 
   const completedTasks = state.tasks.filter((t) => t.completed)
   const trees = state.trees
+  const visibleTrees = useMemo(
+    () =>
+      month === 0
+        ? trees
+        : trees.filter((tree) => {
+            const d = parseISO(tree.completedAt)
+            return !Number.isNaN(d.getTime()) && d.getMonth() === month - 1
+          }),
+    [month, trees],
+  )
+  const monthPoints = visibleTrees.reduce((sum, tree) => sum + pointsForTree(tree), 0)
+  // Only living plants count towards milestones and the "grown" number.
+  const living = trees.filter((tree) => tree.variant !== 'dead')
+  const deadTrees = trees.length - living.length
+  const monthLabel = month === 0 ? 'Whole year' : format(new Date(2024, month - 1, 1), 'MMMM')
   const streak = useMemo(
     () => streakDays(completedTasks.map((t) => t.completedAt as string).filter(Boolean)),
     [completedTasks],
@@ -42,17 +62,19 @@ export function ForestPage() {
     return parseISO(t.completedAt).getTime() > subDays(new Date(), 7).getTime()
   }).length
 
-  const next = nextMilestone(trees.length)
+  const next = nextMilestone(living.length)
   const milestoneProgress = next
-    ? percent(trees.length - (MILESTONES.filter((m) => m.min <= trees.length).pop()?.min ?? 0), next.min - (MILESTONES.filter((m) => m.min <= trees.length).pop()?.min ?? 0))
+    ? percent(living.length - (MILESTONES.filter((m) => m.min <= living.length).pop()?.min ?? 0), next.min - (MILESTONES.filter((m) => m.min <= living.length).pop()?.min ?? 0))
     : 100
-  const earned = earnedMilestones(trees.length)
-  const todayTrees = trees.filter((t) => isSameDay(parseISO(t.completedAt), new Date())).length
+  const earned = earnedMilestones(living.length)
+  const todayTrees = living.filter((t) => isSameDay(parseISO(t.completedAt), new Date())).length
   const selectedTask = selected ? state.tasks.find((t) => t.id === selected.taskId) : null
   const counts = forestCounts(
     trees,
     completedTasks.map((t) => t.importance),
   )
+  const score = scoreFor(state)
+  const demoPoints = DEMO_FOREST.reduce((sum, tree) => sum + pointsForTree(tree), 0)
 
   return (
     <div className="space-y-4">
@@ -64,6 +86,9 @@ export function ForestPage() {
           </p>
         </div>
         <div className="flex gap-2">
+          <Button variant="ghost" size="sm" onClick={() => setPreview(true)} icon={<Trees size={13} />}>
+            See a full forest
+          </Button>
           <Button variant="soft" size="sm" onClick={() => navigate('tasks')} icon={<ArrowRight size={13} />}>
             Find a task
           </Button>
@@ -76,8 +101,9 @@ export function ForestPage() {
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
         {[
           { label: 'Tasks completed', value: completedTasks.length, icon: Leaf },
-          { label: 'Plants grown', value: trees.length, icon: Trees },
-          { label: 'Productivity points', value: counts.points, icon: Sparkles },
+          { label: 'Plants grown', value: living.length, icon: Trees },
+          { label: 'Forest score', value: score.total, icon: Sparkles },
+          { label: 'Bare trees', value: deadTrees, icon: TriangleAlert },
           { label: 'Planted today', value: todayTrees, icon: Sprout },
           { label: 'Best score', value: counts.highest ? `${counts.highest}/10` : '—', icon: TrendingUp },
           { label: 'Day streak', value: streak, icon: CalendarDays },
@@ -96,21 +122,68 @@ export function ForestPage() {
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]">
         <div className="space-y-4">
+          <div className="glass rounded-2xl px-4 py-3">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+              <p className="text-[10.5px] uppercase tracking-[0.16em] text-mist-400">
+                Walk the year
+              </p>
+              <p className="text-[11px] font-light text-mist-300">
+                <span className="text-white">{monthLabel}</span>
+                <span className="mx-1.5 text-mist-600">·</span>
+                {visibleTrees.length} {visibleTrees.length === 1 ? 'plant' : 'plants'}
+                <span className="mx-1.5 text-mist-600">·</span>
+                {monthPoints.toLocaleString()} pts
+              </p>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={12}
+              step={1}
+              value={month}
+              onChange={(e) => setMonth(Number(e.target.value))}
+              aria-label="Month of the year"
+              className="mt-2.5 h-1.5 w-full cursor-pointer appearance-none rounded-full bg-white/10 outline-none"
+              style={{ accentColor: 'rgb(var(--accent-rgb))' }}
+            />
+            <div className="mt-1.5 flex justify-between text-[9px] uppercase tracking-[0.14em] text-mist-600">
+              {['All', 'J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'].map((m, i) => (
+                <span key={i} className={cx('transition', month === i && 'text-[rgb(var(--accent-rgb))]')}>
+                  {m}
+                </span>
+              ))}
+            </div>
+          </div>
+
           <ForestScene
-            trees={trees}
-            className="h-[360px] sm:h-[460px]"
+            trees={visibleTrees}
+            className={visibleTrees.length === 0 ? 'h-[320px] sm:h-[380px]' : 'h-[440px] sm:h-[580px]'}
             onSelect={(tree) => setSelected(tree)}
             selectedId={selected?.id ?? null}
             emptyHint={
+              month !== 0 && trees.length > 0 ? (
+                <div className="max-w-xs">
+                  <CalendarDays size={22} className="mx-auto text-[rgb(var(--accent-rgb))]/70" />
+                  <p className="mt-2 font-display text-[17px] font-light text-mist-200">
+                    Nothing grew in {monthLabel}
+                  </p>
+                  <p className="mt-1 text-[11.5px] font-light leading-relaxed text-mist-500">
+                    Drag the slider back to “All” to see the whole year.
+                  </p>
+                </div>
+              ) : (
               <div className="max-w-xs">
                 <Sprout size={24} className="mx-auto text-[rgb(var(--accent-rgb))]/70" />
                 <p className="mt-2 font-display text-[17px] font-light text-mist-200">A quiet clearing</p>
                 <p className="mt-1 text-[11.5px] font-light leading-relaxed text-mist-500">
                   Your first completed task plants a sapling here. Complete one and come back.
                 </p>
-                <div className="mt-3 flex justify-center gap-2">
+                <div className="mt-3 flex flex-wrap justify-center gap-2">
                   <Button size="sm" variant="primary" onClick={() => navigate('tasks')}>
                     Go to tasks
+                  </Button>
+                  <Button size="sm" variant="soft" onClick={() => setPreview(true)}>
+                    See a grown forest
                   </Button>
                   {state.tasks.length === 0 && (
                     <Button size="sm" variant="ghost" onClick={seedExamples}>
@@ -119,6 +192,7 @@ export function ForestPage() {
                   )}
                 </div>
               </div>
+              )
             }
           />
 
@@ -137,8 +211,16 @@ export function ForestPage() {
                   <p className="text-[10px] uppercase tracking-[0.16em] text-mist-500">
                     {TREE_LABEL[selected.variant]} · planted {format(parseISO(selected.completedAt), 'd MMMM yyyy · HH:mm')}
                   </p>
-                  <p className="mt-1 truncate font-display text-[17px] font-light text-white">{selected.title}</p>
+                  <p className="mt-1 flex flex-wrap items-center gap-2 font-display text-[17px] font-light text-white">
+                    {selected.title}
+                    <span className="rounded-full border border-[rgba(var(--accent-rgb)/0.4)] bg-[rgba(var(--accent-rgb)/0.12)] px-2 py-0.5 font-sans text-[10.5px] font-medium text-[rgb(var(--accent-rgb))]">
+                      +{pointsForTree(selected)} pts
+                    </span>
+                  </p>
                   <p className="mt-0.5 text-[11px] font-light text-mist-500">
+                    {SPECIES[selected.variant]?.blurb ?? 'A tree from your forest.'}
+                  </p>
+                  <p className="mt-0.5 text-[10.5px] text-mist-600">
                     {selectedTask
                       ? `Completed in “${selectedTask.title}”`
                       : 'This task no longer exists, but its tree remains.'}
@@ -205,7 +287,7 @@ export function ForestPage() {
                 <div className="mt-3">
                   <ProgressBar value={milestoneProgress} />
                   <p className="mt-1.5 text-[10.5px] text-mist-500">
-                    {trees.length} / {next.min} trees
+                    {living.length} / {next.min} trees
                   </p>
                 </div>
               </>
@@ -244,41 +326,65 @@ export function ForestPage() {
           </div>
 
           <div className="glass rounded-2xl p-4">
-            <p className="text-[10.5px] uppercase tracking-[0.16em] text-mist-400">What your scores grew</p>
-            <div className="mt-2.5 grid grid-cols-4 gap-2">
-              {(['grass', 'pine', 'blossom', 'mythical'] as const).map((kind) => {
-                const count = counts[kind]
-                const preview = { grass: 'grass', pine: 'pine', blossom: 'blossom', mythical: 'mythical' } as const
+            <div className="mb-2 flex items-baseline justify-between gap-2">
+              <p className="text-[10.5px] uppercase tracking-[0.16em] text-mist-400">What each tree is worth</p>
+              <span className="text-[10px] text-mist-500">
+                {score.treePoints.toLocaleString()} from trees
+              </span>
+            </div>
+            <ul className="grid grid-cols-2 gap-x-3 gap-y-[3px]">
+              {SPECIES_ORDER.map((key) => {
+                const info = SPECIES[key]
+                const owned = trees.some((tree) => tree.variant === key)
                 return (
-                  <div key={kind} className="flex flex-col items-center text-center">
-                    <span className={cx('flex h-12 w-10 items-end justify-center', count === 0 && 'opacity-30 grayscale')}>
-                      <TreeShape variant={preview[kind]} seed={0.4} />
+                  <li
+                    key={key}
+                    className={cx('flex items-center gap-2 rounded-lg px-1 py-0.5', !owned && 'opacity-45')}
+                    title={info.blurb}
+                  >
+                    <span
+                      className="flex shrink-0 items-end justify-center"
+                      style={{ height: 26, width: Math.round(26 * info.aspect) }}
+                    >
+                      <TreeShape variant={key} seed={0.42} />
                     </span>
-                    <span className="mt-1 text-[9.5px] leading-tight text-mist-400">{PLANT_LABEL[kind]}</span>
-                    <span className="text-[11px] text-mist-200">{count}</span>
-                  </div>
+                    <span className="min-w-0 flex-1 truncate text-[10.5px] text-mist-300">{info.label}</span>
+                    <span className="shrink-0 text-[10px] tabular-nums text-mist-500">+{info.points}</span>
+                  </li>
                 )
               })}
-            </div>
-            <div className="mt-3 grid grid-cols-3 gap-2 border-t border-white/8 pt-2.5 text-center">
-              {[
-                { label: 'Points', value: counts.points },
-                { label: 'Completed', value: completedTasks.length },
-                { label: 'Best score', value: counts.highest ? `${counts.highest}/10` : '—' },
-              ].map((stat) => (
-                <div key={stat.label}>
-                  <p className="font-display text-[15px] font-light text-white">{stat.value}</p>
-                  <p className="text-[9px] uppercase tracking-[0.12em] text-mist-600">{stat.label}</p>
-                </div>
-              ))}
-            </div>
-            <p className="mt-2 text-[10.5px] font-light leading-relaxed text-mist-600">
-              Score 1–3 grows grass, 4–6 a pine, 7–9 a cherry blossom and 10 the mythical tree. Reopening a
-              task keeps its plant and never plants a second one.
+            </ul>
+            <p className="mt-2.5 border-t border-white/8 pt-2 text-[10.5px] font-light leading-relaxed text-mist-600">
+              Your score is what is standing in the wood: every tree adds its own value, every finished task
+              adds 10, and each streak day adds 15. Importance decides which species grows — 1–3 meadow, 4–6
+              evergreens, 7–9 blossom trees, 10 the mythical tree. A deadline that passes with the task still
+              open leaves a dead tree worth nothing — complete the task and it comes back to life.
             </p>
           </div>
         </div>
       </div>
+
+      <Modal
+        open={preview}
+        onClose={() => setPreview(false)}
+        title="A grown forest"
+        subtitle={`A sample wood · ${DEMO_FOREST.length} plants · ${demoPoints.toLocaleString()} points`}
+        size="xl"
+        footer={
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-mist-500">
+            <span>Sample only — nothing here is saved to your forest.</span>
+            <Button size="sm" variant="ghost" onClick={() => setPreview(false)}>
+              Close preview
+            </Button>
+          </div>
+        }
+      >
+        <ForestScene trees={DEMO_FOREST} className="h-[420px] sm:h-[560px]" />
+        <p className="mt-3 text-[11.5px] font-light leading-relaxed text-mist-500">
+          Five depth bands, fourteen species, three bare trees where tasks were missed — this is what about
+          seventy finished tasks look like once the wood fills in.
+        </p>
+      </Modal>
     </div>
   )
 }

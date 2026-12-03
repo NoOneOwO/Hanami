@@ -9,9 +9,28 @@ import {
 } from 'react'
 import type { Task } from '../types'
 
-export type PageKey = 'home' | 'tasks' | 'calendar' | 'forest' | 'analytics' | 'settings'
+export type PageKey =
+  | 'home'
+  | 'tasks'
+  | 'calendar'
+  | 'forest'
+  | 'analytics'
+  | 'arena'
+  | 'people'
+  | 'profile'
+  | 'settings'
 
-const PAGES: PageKey[] = ['home', 'tasks', 'calendar', 'forest', 'analytics', 'settings']
+const PAGES: PageKey[] = [
+  'home',
+  'tasks',
+  'calendar',
+  'forest',
+  'analytics',
+  'arena',
+  'people',
+  'profile',
+  'settings',
+]
 
 function pageFromHash(): PageKey {
   const raw = window.location.hash.replace(/^#\/?/, '')

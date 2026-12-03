@@ -8,7 +8,6 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import type { Session } from '@supabase/supabase-js'
 import type {
   AppState,
   Category,
@@ -21,15 +20,19 @@ import type {
 } from '../types'
 import { createInitialState, normalizeState } from '../lib/defaults'
 import { clampImportance, levelLabel } from '../lib/importance'
-import { makeTree } from '../lib/forest'
+import { makeDeadTree, makeTree } from '../lib/forest'
 import { ensureNotificationPermission, fireNotification, syncReminderSchedule } from '../lib/notify'
-import { formatDeadline, uid } from '../lib/utils'
-import { supabase, isSupabaseConfigured } from '../lib/supabase'
-import { loadWorkspace } from '../lib/db/api'
-import { readCache, readOutbox, writeCache, type QueueItem } from '../lib/db/offline'
-import { SyncEngine, type SyncSnapshot } from '../lib/db/sync'
-import type { Op } from '../lib/db/ops'
-import { loadLegacyWorkspace, toDatabaseReady } from '../lib/db/legacy'
+import { formatDeadline, isTaskOverdue, uid } from '../lib/utils'
+import {
+  onAuthChange,
+  restoreSession,
+  signOut as endAuthSession,
+  updateProfile as updateAuthProfile,
+  type AuthUser,
+  type ProfilePatch,
+} from '../lib/auth'
+import { loadWorkspace, saveWorkspace } from '../lib/local/workspace'
+import { EMPTY_SYNC, type SyncSnapshot } from '../lib/local/sync'
 
 interface StoreValue {
   state: AppState
@@ -37,11 +40,12 @@ interface StoreValue {
   authChecked: boolean
   authenticated: boolean
   loadError: string | null
-  user: { id: string; email: string | null } | null
+  user: AuthUser | null
   sync: SyncSnapshot
   reload: () => Promise<void>
   retrySync: () => void
   signOut: () => Promise<void>
+  updateProfile: (patch: ProfilePatch) => Promise<AuthUser>
   toasts: Toast[]
   pushToast: (title: string, body?: string, tone?: ToastTone) => void
   dismissToast: (id: string) => void
@@ -71,66 +75,10 @@ interface StoreValue {
 
 const StoreContext = createContext<StoreValue | null>(null)
 
-const EMPTY_SYNC: SyncSnapshot = { status: 'idle', pending: 0, lastSavedAt: null, message: null }
-
 /** "a hard 8" — used in completion toasts. */
 function formatImportance(score: number): string {
   const n = clampImportance(score)
   return `a ${levelLabel(n).toLowerCase()} ${n}/10 plant`
-}
-
-interface BootResult {
-  state: AppState | null
-  error: string | null
-  queued: QueueItem[]
-}
-
-/** One shared boot per account, so StrictMode's double mount cannot import or
- *  load the workspace twice. */
-const bootRuns = new Map<string, Promise<BootResult>>()
-
-async function bootWorkspace(userId: string): Promise<BootResult> {
-  const inFlight = bootRuns.get(userId)
-  if (inFlight) return inFlight
-
-  const run = (async (): Promise<BootResult> => {
-    const cached = await readCache(userId)
-    const queued = await readOutbox(userId)
-
-    // One-time rescue of progress saved by the previous local-only version.
-    if (queued.length === 0) {
-      try {
-        const legacy = await loadLegacyWorkspace()
-        const key = `hanami:legacy-imported:${userId}`
-        if (legacy && !localStorage.getItem(key)) {
-          const current = await loadWorkspace(userId)
-          if (current.tasks.length === 0 && current.trees.length === 0) await importLegacy(legacy)
-          localStorage.setItem(key, new Date().toISOString())
-        }
-      } catch {
-        /* the local snapshot stays available; nothing is lost */
-      }
-    }
-
-    try {
-      const fresh = await loadWorkspace(userId)
-      // When writes are still queued offline, the cached snapshot is newer.
-      if (queued.length > 0 && cached) return { state: cached.state, error: null, queued }
-      return { state: fresh, error: null, queued }
-    } catch (error) {
-      const message = error instanceof Error ? error.message : 'Could not reach the database.'
-      if (cached) return { state: cached.state, error: message, queued }
-      return { state: null, error: message, queued }
-    }
-  })()
-
-  bootRuns.set(userId, run)
-  void run.finally(() => {
-    window.setTimeout(() => {
-      if (bootRuns.get(userId) === run) bootRuns.delete(userId)
-    }, 1500)
-  })
-  return run
 }
 
 export function useStore(): StoreValue {
@@ -144,15 +92,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [toasts, setToasts] = useState<Toast[]>([])
-  const [session, setSession] = useState<Session | null>(null)
-  const [authChecked, setAuthChecked] = useState(!isSupabaseConfigured)
+  const [user, setUser] = useState<AuthUser | null>(null)
+  const [authChecked, setAuthChecked] = useState(false)
   const [sync, setSync] = useState<SyncSnapshot>(EMPTY_SYNC)
 
   const stateRef = useRef(state)
   stateRef.current = state
   const userIdRef = useRef<string | null>(null)
-  const engineRef = useRef<SyncEngine | null>(null)
   const loadTokenRef = useRef(0)
+  const saveTimerRef = useRef<number | null>(null)
 
   // ── Toast helpers ────────────────────────────────────────────────────────
   const dismissToast = useCallback((id: string) => {
@@ -170,67 +118,89 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [],
   )
 
-  /** Applies a change locally at once, mirrors it to IndexedDB and queues the
-   *  database write. The UI never waits on the network. */
-  const apply = useCallback((updater: (prev: AppState) => AppState, ops: Op[] = []) => {
-    const next = updater(stateRef.current)
-    stateRef.current = next
-    setState(next)
-    const userId = userIdRef.current
-    if (userId) void writeCache(userId, next)
-    ops.forEach((op) => engineRef.current?.enqueue(op))
+  const persist = useCallback(async (ownerId: string, next: AppState) => {
+    try {
+      await saveWorkspace(ownerId, next)
+      if (userIdRef.current !== ownerId) return
+      setSync({ status: 'saved', pending: 0, lastSavedAt: new Date().toISOString(), message: null })
+    } catch (error) {
+      if (userIdRef.current !== ownerId) return
+      setSync({
+        status: 'retrying',
+        pending: 0,
+        lastSavedAt: null,
+        message: error instanceof Error ? error.message : 'Could not save on this device.',
+      })
+    }
   }, [])
+
+  /** Applies a change locally at once and schedules a durable save. */
+  const apply = useCallback(
+    (updater: (prev: AppState) => AppState) => {
+      const next = updater(stateRef.current)
+      stateRef.current = next
+      setState(next)
+      const ownerId = userIdRef.current
+      if (!ownerId) return
+      setSync((prev) => ({ ...prev, status: 'saving' }))
+      if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current)
+      saveTimerRef.current = window.setTimeout(() => {
+        saveTimerRef.current = null
+        void persist(ownerId, next)
+      }, 200)
+    },
+    [persist],
+  )
 
   const patchTask = useCallback(
     (taskId: string, updater: (task: Task) => Task) => {
       const current = stateRef.current.tasks.find((t) => t.id === taskId)
       if (!current) return
       const nextTask = updater(current)
-      apply(
-        (prev) => ({
-          ...prev,
-          tasks: prev.tasks.map((t) => (t.id === taskId ? nextTask : t)),
-        }),
-        [{ kind: 'task.sync', task: nextTask }],
-      )
+      apply((prev) => ({
+        ...prev,
+        tasks: prev.tasks.map((t) => (t.id === taskId ? nextTask : t)),
+      }))
     },
     [apply],
   )
 
-  // ── Authentication session ───────────────────────────────────────────────
+  // ── Account session ──────────────────────────────────────────────────────
   useEffect(() => {
-    if (!supabase) return
     let cancelled = false
-    void supabase.auth.getSession().then(({ data }) => {
+    const unsubscribe = onAuthChange((session) => {
       if (cancelled) return
-      setSession(data.session)
+      setUser(session?.user ?? null)
       setAuthChecked(true)
     })
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, next) => {
-      setSession(next)
+    void restoreSession().then((session) => {
+      if (cancelled) return
+      setUser(session?.user ?? null)
       setAuthChecked(true)
     })
     return () => {
       cancelled = true
-      listener.subscription.unsubscribe()
+      unsubscribe()
     }
   }, [])
 
-  // ── Load the workspace whenever the signed-in user changes ───────────────
-  const userId = session?.user.id ?? null
+  // ── Load the garden whenever the signed-in user changes ──────────────────
+  const userId = user?.id ?? null
 
   useEffect(() => {
     const token = ++loadTokenRef.current
-    engineRef.current?.dispose()
-    engineRef.current = null
     userIdRef.current = userId
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current)
+      saveTimerRef.current = null
+    }
 
     if (!userId) {
       const empty = createInitialState()
       stateRef.current = empty
+      setState(empty)
       setReady(false)
       setLoadError(null)
-      setState(empty)
       setSync(EMPTY_SYNC)
       return
     }
@@ -240,90 +210,68 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setSync({ ...EMPTY_SYNC, status: 'loading' })
 
     void (async () => {
-      const result = await bootWorkspace(userId)
-      if (token !== loadTokenRef.current) return
-
-      if (result.state) {
-        stateRef.current = result.state
-        setState(result.state)
-        void writeCache(userId, result.state)
+      try {
+        const fresh = await loadWorkspace(userId)
+        if (token !== loadTokenRef.current) return
+        stateRef.current = fresh
+        setState(fresh)
         setReady(true)
+        setSync(EMPTY_SYNC)
+      } catch (error) {
+        if (token !== loadTokenRef.current) return
+        setLoadError(error instanceof Error ? error.message : 'Could not open this garden.')
       }
-
-      if (result.error) {
-        if (result.state) {
-          pushToast(
-            'Working from local cache',
-            'Changes will sync when the database is reachable again.',
-            'warning',
-          )
-        } else {
-          setLoadError(result.error)
-        }
-      }
-
-      const engine = new SyncEngine(userId, setSync, () => {
-        void refreshAfterDrain(userId)
-      })
-      engineRef.current = engine
-      engine.start(result.queued)
     })()
-
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId])
 
-  /** After offline writes drain, pull the authoritative server copy once. */
-  const refreshAfterDrain = useCallback(async (uid: string) => {
-    if ((engineRef.current?.pendingCount() ?? 0) > 0) return
-    try {
-      const fresh = await loadWorkspace(uid)
-      if (userIdRef.current !== uid) return
-      stateRef.current = fresh
-      setState(fresh)
-      await writeCache(uid, fresh)
-      setLoadError(null)
-    } catch {
-      /* the queue already reports retry state */
-    }
-  }, [])
-
   const reload = useCallback(async () => {
-    const uid = userIdRef.current
-    if (!uid) return
+    const ownerId = userIdRef.current
+    if (!ownerId) return
     setLoadError(null)
     setSync((prev) => ({ ...prev, status: 'loading' }))
     try {
-      const fresh = await loadWorkspace(uid)
+      const fresh = await loadWorkspace(ownerId)
       stateRef.current = fresh
       setState(fresh)
-      await writeCache(uid, fresh)
-      setSync((prev) => ({ ...prev, status: prev.pending > 0 ? prev.status : 'idle' }))
+      setSync(EMPTY_SYNC)
     } catch (error) {
-      setLoadError(error instanceof Error ? error.message : 'Could not reach the database.')
+      setLoadError(error instanceof Error ? error.message : 'Could not open this garden.')
     }
   }, [])
 
   const retrySync = useCallback(() => {
-    engineRef.current?.retryNow()
-  }, [])
+    const ownerId = userIdRef.current
+    if (!ownerId) return
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current)
+      saveTimerRef.current = null
+    }
+    setSync((prev) => ({ ...prev, status: 'saving' }))
+    void persist(ownerId, stateRef.current)
+  }, [persist])
 
   const signOut = useCallback(async () => {
-    engineRef.current?.dispose()
-    engineRef.current = null
-    if (supabase) await supabase.auth.signOut()
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current)
+      saveTimerRef.current = null
+    }
+    const ownerId = userIdRef.current
+    if (ownerId) await saveWorkspace(ownerId, stateRef.current).catch(() => undefined)
+    await endAuthSession()
   }, [])
 
-  // ── Connection awareness ─────────────────────────────────────────────────
-  useEffect(() => {
-    const offline = () => engineRef.current?.handleOffline()
-    const online = () => engineRef.current?.handleOnline()
-    window.addEventListener('offline', offline)
-    window.addEventListener('online', online)
-    return () => {
-      window.removeEventListener('offline', offline)
-      window.removeEventListener('online', online)
-    }
-  }, [])
+  const updateProfile = useCallback(
+    async (patch: ProfilePatch) => {
+      const next = await updateAuthProfile(patch)
+      setUser(next)
+      if (patch.displayName !== undefined) {
+        const settings = { ...stateRef.current.settings, name: next.displayName }
+        apply((prev) => ({ ...prev, settings }))
+      }
+      return next
+    },
+    [apply],
+  )
 
   // Keep the accent + reduced-motion classes on the document root.
   useEffect(() => {
@@ -365,10 +313,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         return next
       })
       if (changed.length === 0) return
-      apply(
-        (prev) => ({ ...prev, tasks }),
-        changed.map((task): Op => ({ kind: 'task.sync', task })),
-      )
+      apply((prev) => ({ ...prev, tasks }))
       due.slice(0, 3).forEach(({ task }) => {
         void fireNotification(
           `Reminder — ${task.title}`,
@@ -424,9 +369,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         history: [],
         postponed: 0,
       }
-      apply((prev) => ({ ...prev, tasks: [task, ...prev.tasks] }), [
-        { kind: 'task.sync', task },
-      ])
+      apply((prev) => ({ ...prev, tasks: [task, ...prev.tasks] }))
       return task
     },
     [apply],
@@ -441,14 +384,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const deleteTask = useCallback(
     (id: string) => {
-      apply(
-        (prev) => ({
-          ...prev,
-          tasks: prev.tasks.filter((t) => t.id !== id),
-          trees: prev.trees.filter((t) => t.taskId !== id),
-        }),
-        [{ kind: 'task.delete', taskId: id }],
-      )
+      apply((prev) => ({
+        ...prev,
+        tasks: prev.tasks.filter((t) => t.id !== id),
+        trees: prev.trees.filter((t) => t.taskId !== id),
+      }))
     },
     [apply],
   )
@@ -464,37 +404,43 @@ export function AppProvider({ children }: { children: ReactNode }) {
         // Reopening never destroys what already grew: the plant stays as a
         // record of the work that was done, and re-completing cannot plant a
         // second one because the original tree is reused below.
-        apply(
-          (prev) => ({
-            ...prev,
-            tasks: prev.tasks.map((t) =>
-              t.id === id ? { ...t, completed: false, completedAt: null } : t,
-            ),
-          }),
-          [{ kind: 'task.reopen', taskId: id }],
-        )
+        apply((prev) => ({
+          ...prev,
+          tasks: prev.tasks.map((t) =>
+            t.id === id ? { ...t, completed: false, completedAt: null } : t,
+          ),
+        }))
         pushToast('Task reopened', 'Its plant stays in the forest as a record of the work done.', 'info')
         return
       }
 
-      const existing = stateRef.current.trees.find((t) => t.taskId === id)
-      const tree = existing ?? makeTree(current, completedAt as string, stateRef.current.trees.length)
-      const nextTask: Task = { ...current, completed: true, completedAt }
-      apply(
-        (prev) => ({
-          ...prev,
-          tasks: prev.tasks.map((t) => (t.id === id ? nextTask : t)),
-          trees: existing ? prev.trees : [...prev.trees, tree],
-        }),
-        [
-          { kind: 'task.sync', task: nextTask },
-          { kind: 'task.complete', taskId: id, completedAt: completedAt as string, tree },
-        ],
+      const existing = stateRef.current.trees.find(
+        (t) => t.taskId === id && t.variant !== 'dead',
       )
+      const dead = stateRef.current.trees.find((t) => t.taskId === id && t.variant === 'dead')
+      const grown = makeTree(current, completedAt as string, stateRef.current.trees.length)
+      // A revived tree keeps the exact spot the dead one was standing in.
+      const tree = existing ?? (dead ? { ...grown, x: dead.x, y: dead.y, seed: dead.seed } : grown)
+      const nextTask: Task = { ...current, completed: true, completedAt }
+      apply((prev) => ({
+        ...prev,
+        tasks: prev.tasks.map((t) => (t.id === id ? nextTask : t)),
+        trees: existing
+          ? prev.trees
+          : dead
+            ? prev.trees.map((t) => (t.id === dead.id ? tree : t))
+            : [...prev.trees, tree],
+      }))
       pushToast(
-        existing ? 'Task completed again' : 'A plant has taken root',
-        `“${current.title}” is complete. Your forest grows by ${formatImportance(current.importance)}.`,
-        'success',
+        dead
+          ? 'A dead tree came back to life'
+          : existing
+            ? 'Task completed again'
+            : 'A plant has taken root',
+        dead
+          ? `“${current.title}” is finished at last, and the bare tree is growing again.`
+          : `“${current.title}” is complete. Your forest grows by ${formatImportance(current.importance)}.`,
+        dead ? 'info' : 'success',
       )
     },
     [apply, pushToast],
@@ -573,10 +519,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const addCategory = useCallback(
     (input: { name: string; color: string; icon: string }) => {
       const category: Category = { ...input, id: uid(), custom: true }
-      const index = stateRef.current.categories.length
-      apply((prev) => ({ ...prev, categories: [...prev.categories, category] }), [
-        { kind: 'category.sync', category, index },
-      ])
+      apply((prev) => ({ ...prev, categories: [...prev.categories, category] }))
       return category
     },
     [apply],
@@ -584,17 +527,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const updateCategory = useCallback(
     (id: string, patch: Partial<Category>) => {
-      const index = stateRef.current.categories.findIndex((c) => c.id === id)
-      const current = stateRef.current.categories[index]
-      if (!current) return
-      const category = { ...current, ...patch }
-      apply(
-        (prev) => ({
-          ...prev,
-          categories: prev.categories.map((c) => (c.id === id ? category : c)),
-        }),
-        [{ kind: 'category.sync', category, index }],
-      )
+      apply((prev) => ({
+        ...prev,
+        categories: prev.categories.map((c) => (c.id === id ? { ...c, ...patch } : c)),
+      }))
     },
     [apply],
   )
@@ -605,16 +541,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (prev.categories.length <= 1) return
       const fallback = prev.categories.find((c) => c.id !== id)
       if (!fallback) return
-      apply(
-        (current) => ({
-          ...current,
-          categories: current.categories.filter((c) => c.id !== id),
-          tasks: current.tasks.map((t) =>
-            t.categoryId === id ? { ...t, categoryId: fallback.id } : t,
-          ),
-        }),
-        [{ kind: 'category.delete', categoryId: id, fallbackId: fallback.id }],
-      )
+      apply((current) => ({
+        ...current,
+        categories: current.categories.filter((c) => c.id !== id),
+        tasks: current.tasks.map((t) => (t.categoryId === id ? { ...t, categoryId: fallback.id } : t)),
+      }))
     },
     [apply],
   )
@@ -622,7 +553,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const updateSettings = useCallback(
     (patch: Partial<Settings>) => {
       const settings = { ...stateRef.current.settings, ...patch }
-      apply((prev) => ({ ...prev, settings }), [{ kind: 'settings.sync', settings }])
+      apply((prev) => ({ ...prev, settings }))
     },
     [apply],
   )
@@ -634,11 +565,34 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return result
   }, [updateSettings])
 
-  // Keep Android's alarm schedule in step with the reminders in the database.
+  // Keep Android's alarm schedule in step with the reminders in the garden.
   useEffect(() => {
     if (!ready) return
     void syncReminderSchedule(state.tasks)
   }, [ready, state.tasks])
+
+  // A deadline that passes with the task still open plants a dead tree. One
+  // per task, ever — it is a record, not a penalty that keeps piling up.
+  useEffect(() => {
+    if (!ready) return
+    const missed = state.tasks.filter(
+      (task) => isTaskOverdue(task) && !state.trees.some((tree) => tree.taskId === task.id),
+    )
+    if (missed.length === 0) return
+    const base = state.trees.length
+    const now = new Date().toISOString()
+    apply((prev) => ({
+      ...prev,
+      trees: [...prev.trees, ...missed.map((task, i) => makeDeadTree(task, now, base + i))],
+    }))
+    pushToast(
+      missed.length === 1 ? 'A bare tree took root' : `${missed.length} bare trees took root`,
+      missed.length === 1
+        ? `“${missed[0].title}” passed its deadline. It stands bare in the forest until you finish it.`
+        : `“${missed[0].title}” and ${missed.length - 1} more passed their deadlines. Finish them and the trees grow again.`,
+      'warning',
+    )
+  }, [apply, pushToast, ready, state.tasks, state.trees])
 
   // ── Data lifecycle ──────────────────────────────────────────────────────
   const seedExamples = useCallback(() => {
@@ -793,17 +747,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
       .sort((a, b) => (a.completedAt as string).localeCompare(b.completedAt as string))
       .map((t, i) => makeTree(t, t.completedAt as string, i))
 
-    const next: AppState = {
-      ...stateRef.current,
-      tasks: [...tasks, ...stateRef.current.tasks],
-      trees: [...stateRef.current.trees, ...trees],
-    }
-    apply(() => next, [{ kind: 'workspace.replace', state: next }])
+    apply((prev) => ({
+      ...prev,
+      tasks: [...tasks, ...prev.tasks],
+      trees: [...prev.trees, ...trees],
+    }))
     pushToast('Example tasks added', 'Explore, then clear them whenever you like.', 'success')
   }, [apply, pushToast])
 
   const clearTasks = useCallback(() => {
-    apply((prev) => ({ ...prev, tasks: [], trees: [] }), [{ kind: 'tasks.clear' }])
+    apply((prev) => ({ ...prev, tasks: [], trees: [] }))
     pushToast('Workspace cleared', 'All tasks and trees were removed.', 'info')
   }, [apply, pushToast])
 
@@ -814,11 +767,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       try {
         const parsed = JSON.parse(json)
         if (!parsed || typeof parsed !== 'object') return { ok: false, error: 'Not a valid Hanami backup.' }
-        const next = toDatabaseReady(normalizeState(parsed))
-        apply(() => next, [{ kind: 'workspace.replace', state: next }])
+        const next = normalizeState(parsed)
+        apply(() => next)
         pushToast(
           'Backup restored',
-          `${next.tasks.length} tasks and ${next.trees.length} trees are being written to the database.`,
+          `${next.tasks.length} tasks and ${next.trees.length} trees are in place.`,
           'success',
         )
         return { ok: true }
@@ -834,13 +787,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
       state,
       ready,
       authChecked,
-      authenticated: Boolean(session),
+      authenticated: Boolean(user),
       loadError,
-      user: session?.user ? { id: session.user.id, email: session.user.email ?? null } : null,
+      user,
       sync,
       reload,
       retrySync,
       signOut,
+      updateProfile,
       toasts,
       pushToast,
       dismissToast,
@@ -868,11 +822,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       ready,
       authChecked,
       loadError,
-      session,
+      user,
       sync,
       reload,
       retrySync,
       signOut,
+      updateProfile,
       toasts,
       pushToast,
       dismissToast,
@@ -900,10 +855,3 @@ export function AppProvider({ children }: { children: ReactNode }) {
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>
 }
 
-/** Imports the previous version's local workspace into PostgreSQL. */
-async function importLegacy(state: AppState): Promise<void> {
-  if (!supabase) return
-  const prepared = toDatabaseReady(state)
-  const { error } = await supabase.rpc('import_workspace', { p_data: prepared })
-  if (error) throw new Error(error.message)
-}

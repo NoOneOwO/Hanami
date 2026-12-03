@@ -16,6 +16,7 @@ import { motion } from 'framer-motion'
 import {
   BellRing,
   CalendarDays,
+  Check,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -287,9 +288,10 @@ export function CalendarPage() {
                       <button
                         key={t.id}
                         onClick={(e) => { e.stopPropagation(); openTask(t.id) }}
-                        className="block w-full truncate rounded bg-emerald-300/10 px-1.5 py-1 text-left text-[10px] text-emerald-200/90 hover:bg-emerald-300/20"
+                        className="flex w-full items-center gap-1 rounded bg-emerald-300/10 px-1.5 py-1 text-left text-[10px] text-emerald-200/90 hover:bg-emerald-300/20"
                       >
-                        ✓ {t.title}
+                        <Check size={9} strokeWidth={2.4} className="shrink-0" aria-hidden />
+                        <span className="truncate">{t.title}</span>
                       </button>
                     ))}
                     {data.scheduled

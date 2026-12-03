@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { format, parseISO } from 'date-fns'
 import {
   AlertTriangle,
+  ArrowRight,
   Bell,
   BellOff,
   BellPlus,
@@ -306,8 +307,9 @@ export function TaskDetailModal() {
                 {[...task.history].reverse().map((h) => (
                   <li key={h.id} className="relative text-[11.5px]">
                     <span className="absolute -left-[17px] top-1.5 h-1.5 w-1.5 rounded-full bg-[rgb(var(--accent-rgb))]" />
-                    <p className="text-mist-300">
-                      {h.from ? format(parseISO(h.from), 'd MMM · HH:mm') : 'No deadline'} →{' '}
+                    <p className="flex flex-wrap items-center gap-1 text-mist-300">
+                      <span>{h.from ? format(parseISO(h.from), 'd MMM · HH:mm') : 'No deadline'}</span>
+                      <ArrowRight size={11} className="shrink-0 text-mist-500" aria-hidden />
                       <span className="text-mist-100">{format(parseISO(h.to), 'd MMM · HH:mm')}</span>
                     </p>
                     {h.reason && <p className="mt-0.5 font-light text-mist-500">{h.reason}</p>}

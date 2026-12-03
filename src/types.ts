@@ -66,13 +66,19 @@ export interface Task {
 export type TreeVariant =
   | 'sapling'
   | 'round'
+  | 'birch'
+  | 'maple'
+  | 'oak'
+  | 'bamboo'
   | 'pine'
+  | 'cedar'
+  | 'redwood'
   | 'blossom'
   | 'willow'
-  | 'birch'
-  | 'redwood'
   | 'grass'
   | 'mythical'
+  /** Planted for a task whose deadline passed unfinished. Worth nothing. */
+  | 'dead'
 
 export interface Tree {
   id: string

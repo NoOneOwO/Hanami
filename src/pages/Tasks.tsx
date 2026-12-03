@@ -171,7 +171,7 @@ export function TasksPage() {
 
           <Select value={sort} onChange={(e) => setSort(e.target.value)} className="!w-auto !py-2 text-[12px]">
             <option value="deadline">Sort · Deadline</option>
-            <option value="importance">Sort · Importance (10 → 1)</option>
+            <option value="importance">Sort · Importance (10 to 1)</option>
             <option value="priority">Sort · Priority</option>
             <option value="difficulty">Sort · Difficulty</option>
             <option value="effort">Sort · Effort</option>

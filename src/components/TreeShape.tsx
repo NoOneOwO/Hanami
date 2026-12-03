@@ -1,257 +1,641 @@
 import { useId } from 'react'
 import type { TreeVariant } from '../types'
+import { SPECIES } from '../lib/species'
 
-/** Hand-drawn SVG trees in a soft cherry-blossom garden palette. */
-export function TreeShape({ variant, seed = 0.5 }: { variant: TreeVariant; seed?: number }) {
-  const gid = useId().replace(/:/g, '')
-  const canopy = `c-${gid}`
-  const trunk = `t-${gid}`
-  const sage = `s-${gid}`
-  const deep = `d-${gid}`
-  const pale = seed > 0.6
+/**
+ * The sprite engine.
+ *
+ * Every plant is drawn as a flat-shaded billboard seen from a shallow diagonal:
+ * leaf planes are angular, seed-jittered facets rather than spheres, the light
+ * always comes from the upper left, each crown turns darker towards the ground
+ * and every plant casts a shadow onto the floor. No gradients, no blobs — that
+ * is what keeps a wood of these readable at any size.
+ */
 
-  const defs = (
-    <defs>
-      <linearGradient id={canopy} x1="0" y1="0" x2="0.6" y2="1">
-        <stop offset="0%" stopColor={pale ? '#fdeef2' : '#fbdde6'} />
-        <stop offset="52%" stopColor={pale ? '#f8cdd8' : '#f4bccc'} />
-        <stop offset="100%" stopColor={pale ? '#efb2c3' : '#e7a0b5'} />
-      </linearGradient>
-      <linearGradient id={sage} x1="0" y1="0" x2="0.6" y2="1">
-        <stop offset="0%" stopColor="#e2eed6" />
-        <stop offset="55%" stopColor="#c2d7b2" />
-        <stop offset="100%" stopColor="#9fbb8f" />
-      </linearGradient>
-      <linearGradient id={deep} x1="0" y1="0" x2="0.6" y2="1">
-        <stop offset="0%" stopColor="#b9cfaa" />
-        <stop offset="55%" stopColor="#93b184" />
-        <stop offset="100%" stopColor="#6f8d64" />
-      </linearGradient>
-      <linearGradient id={trunk} x1="0" y1="0" x2="1" y2="0">
-        <stop offset="0%" stopColor="#9a7a63" />
-        <stop offset="48%" stopColor="#7a5b48" />
-        <stop offset="100%" stopColor="#5a4235" />
-      </linearGradient>
-    </defs>
-  )
+interface Tones {
+  light: string
+  mid: string
+  deep: string
+  rim: string
+  bark: string
+  barkLit: string
+}
 
-  const viewBox = '0 0 100 150'
+const PALETTE: Record<TreeVariant, Tones> = {
+  grass: { light: '#a6d077', mid: '#6f9f4c', deep: '#456e33', rim: '#2f5028', bark: '#6b8a4a', barkLit: '#8aa963' },
+  sapling: { light: '#b2d685', mid: '#7cad55', deep: '#527f39', rim: '#3b5f2a', bark: '#8a6a4c', barkLit: '#a98662' },
+  round: { light: '#a3d17c', mid: '#6ea84f', deep: '#46773a', rim: '#2f5530', bark: '#7d6047', barkLit: '#9c7c5d' },
+  birch: { light: '#d5e39a', mid: '#a8c268', deep: '#789340', rim: '#56702f', bark: '#efeadf', barkLit: '#fffdf6' },
+  maple: { light: '#f0b057', mid: '#cd7b32', deep: '#93491c', rim: '#6b3413', bark: '#6f4c3a', barkLit: '#8f6851' },
+  oak: { light: '#98c273', mid: '#628f48', deep: '#3c6232', rim: '#284a28', bark: '#6b5340', barkLit: '#8a6f57' },
+  blossom: { light: '#fbd0dc', mid: '#ec93ac', deep: '#bd5674', rim: '#8e3a58', bark: '#6d4a44', barkLit: '#8d655c' },
+  willow: { light: '#cfe08e', mid: '#a3bf5f', deep: '#718c3a', rim: '#4f6929', bark: '#7a6247', barkLit: '#96795a' },
+  bamboo: { light: '#c3dd85', mid: '#8fb457', deep: '#5d7d33', rim: '#41592a', bark: '#a3b86a', barkLit: '#c3d68b' },
+  pine: { light: '#7cab72', mid: '#477a55', deep: '#2a5038', rim: '#1a382a', bark: '#5f4a3a', barkLit: '#7c6249' },
+  cedar: { light: '#6c9c80', mid: '#3c6c5c', deep: '#22473f', rim: '#153029', bark: '#5a4436', barkLit: '#755a47' },
+  redwood: { light: '#7fa885', mid: '#4a7759', deep: '#2c4f3d', rim: '#1b332a', bark: '#8a4f37', barkLit: '#a96a4a' },
+  mythical: { light: '#c9b6f2', mid: '#9a7fd8', deep: '#6a4fa8', rim: '#46327a', bark: '#6a5a86', barkLit: '#8b7aa8' },
+  dead: { light: '#9a8f84', mid: '#6b6159', deep: '#453e39', rim: '#2b2624', bark: '#5c5148', barkLit: '#7a6c60' },
+}
 
-  if (variant === 'sapling') {
-    return (
-      <svg viewBox={viewBox} className="h-full w-full" aria-hidden>
-        {defs}
-        <path d="M50 148C49 124 50 104 50 90" stroke="#7a5b48" strokeWidth="3.2" strokeLinecap="round" />
-        <path d="M50 120c-16-3-24-13-23-24 13-1 22 8 23 24z" fill={`url(#${sage})`} opacity="0.95" />
-        <path d="M50 110c15-4 22-14 20-25-12 0-20 10-20 25z" fill={`url(#${canopy})`} />
-        <circle cx="50" cy="88" r="7.6" fill={`url(#${canopy})`} />
-        <circle cx="43" cy="92" r="4.6" fill={`url(#${canopy})`} opacity="0.9" />
-        <circle cx="57" cy="93" r="4.2" fill={`url(#${sage})`} opacity="0.85" />
-        <circle cx="50" cy="83" r="1.7" fill="#fff7f9" opacity="0.95" />
-        <circle cx="62" cy="86" r="1.4" fill="#fbe4e9" opacity="0.9" />
-      </svg>
+/** Small deterministic generator: the same seed always draws the same tree. */
+function rng(seed: number) {
+  let s = Math.floor(seed * 99991) + 13
+  return () => {
+    s = (s * 16807) % 2147483647
+    return s / 2147483647
+  }
+}
+
+/** An angular, uneven leaf plane — the basic unit of every crown. */
+function facet(
+  cx: number,
+  cy: number,
+  rx: number,
+  ry: number,
+  rand: () => number,
+  sides = 7,
+  jitter = 0.22,
+) {
+  const points: string[] = []
+  for (let i = 0; i < sides; i += 1) {
+    const a = (i / sides) * Math.PI * 2 - Math.PI / 2 + (rand() - 0.5) * 0.24
+    const k = 1 - jitter / 2 + rand() * jitter
+    points.push(`${(cx + Math.cos(a) * rx * k).toFixed(1)} ${(cy + Math.sin(a) * ry * k).toFixed(1)}`)
+  }
+  return `M${points.join('L')}Z`
+}
+
+/**
+ * One continuous crown outline with scalloped lobes, then flat light and shade
+ * planes clipped inside it. A tree silhouette reads at any size; a pile of
+ * circles never does.
+ */
+function Crown({
+  id,
+  cx,
+  cy,
+  rx,
+  ry,
+  pal,
+  rand,
+  lobes = 9,
+  squash = 1,
+  notch = 0.2,
+  holes = 1,
+  point = 0,
+}: {
+  id: string
+  cx: number
+  cy: number
+  rx: number
+  ry: number
+  pal: Tones
+  rand: () => number
+  lobes?: number
+  squash?: number
+  /** How deeply the wedge between two leaf clusters cuts in. */
+  notch?: number
+  /** How many branch gaps are torn through the lower canopy. */
+  holes?: number
+  /** Lifts the top clusters into a point (birch, mythical). */
+  point?: number
+}) {
+  const ry2 = ry * squash
+  // Three vertices per lobe: two leaf clusters, then a deep inward notch.
+  // The notch is what stops a crown reading as a soft oval; the clusters
+  // keep it leafy. The top clusters can be lifted for pointed species.
+  const vertices = lobes * 3
+  let d = ''
+  for (let i = 0; i < vertices; i += 1) {
+    const a = (i / vertices) * Math.PI * 2 - Math.PI / 2
+    const isNotch = i % 3 === 2
+    const wobble = 0.82 + rand() * 0.3
+    // Not every notch is the same depth — a few cut deep, the rest are chip.
+    let k = (isNotch ? 1 - notch * (0.75 + rand() * 0.5) : 1) * wobble
+    if (!isNotch && point > 0) k *= 1 + point * Math.max(0, -Math.sin(a))
+    const x = cx + Math.cos(a) * rx * k
+    const y = cy + Math.sin(a) * ry2 * k
+    d += `${i === 0 ? 'M' : 'L'}${x.toFixed(1)} ${y.toFixed(1)}`
+  }
+  d += 'Z'
+
+  // Branch gaps: torn openings in the lower canopy where the limbs fork.
+  // They are extra subpaths, punched clean through with the even-odd rule,
+  // so the sky shows between the leaf clusters instead of a flat plate.
+  for (let i = 0; i < holes; i += 1) {
+    // Each gap straddles the canopy edge, so it bites an open bay out of
+    // the silhouette instead of leaving a pale hole floating inside it.
+    const a = Math.PI * (0.12 + ((i + 0.5) / Math.max(1, holes)) * 0.76)
+    const r = 0.7 + (i % 2) * 0.1
+    d += facet(
+      cx + Math.cos(a) * rx * r,
+      cy + Math.sin(a) * ry2 * r,
+      rx * (0.14 + rand() * 0.05),
+      ry2 * (0.12 + rand() * 0.04),
+      rand,
+      5,
+      0.6,
     )
   }
 
-  if (variant === 'grass') {
-    // Grass patches use a wide, low viewBox (see ForestScene sizing).
-    return (
-      <svg viewBox="0 0 160 90" className="h-full w-full" aria-hidden>
-        {defs}
-        {Array.from({ length: 14 }, (_, i) => {
-          const x = 12 + i * 10 + ((seed * 7 + i * 3) % 4)
-          const h = 34 + ((i * 13 + seed * 30) % 34)
-          const lean = (i % 2 === 0 ? 1 : -1) * (4 + (i % 3) * 3)
+  return (
+    <g>
+      <defs>
+        <clipPath id={id}>
+          <path d={d} clipRule="evenodd" />
+        </clipPath>
+        <radialGradient
+          id={`${id}-light`}
+          gradientUnits="userSpaceOnUse"
+          cx={cx - rx * 0.42}
+          cy={cy - ry2 * 0.55}
+          r={rx * 1.45}
+        >
+          <stop offset="0%" stopColor={pal.light} />
+          <stop offset="48%" stopColor={pal.mid} />
+          <stop offset="100%" stopColor={pal.deep} />
+        </radialGradient>
+      </defs>
+      <path d={d} fill={`url(#${id}-light)`} fillRule="evenodd" />
+      <g clipPath={`url(#${id})`}>
+        {/* the crown's own shadow along its underside */}
+        <ellipse cx={cx + rx * 0.08} cy={cy + ry2 * 1.02} rx={rx * 1.15} ry={ry2 * 0.46} fill={pal.rim} opacity={0.22} />
+      </g>
+      <path
+        d={d}
+        fill="none"
+        stroke={pal.rim}
+        strokeOpacity={0.32}
+        strokeWidth={1.1}
+        strokeLinejoin="round"
+      />
+    </g>
+  )
+}
+
+interface CrownShape {
+  rx: number
+  ry: number
+  crown: number
+  trunk: number
+}
+
+const BROAD_SHAPES: Partial<Record<TreeVariant, CrownShape>> = {
+  sapling: { rx: 28, ry: 23, crown: 0.44, trunk: 5 },
+  round: { rx: 38, ry: 32, crown: 0.42, trunk: 8.6 },
+  birch: { rx: 32, ry: 30, crown: 0.3, trunk: 5.6 },
+  maple: { rx: 39, ry: 31, crown: 0.42, trunk: 9.4 },
+  oak: { rx: 43, ry: 33, crown: 0.44, trunk: 10.4 },
+  blossom: { rx: 38, ry: 30, crown: 0.44, trunk: 8.8 },
+  willow: { rx: 37, ry: 25, crown: 0.42, trunk: 8 },
+  mythical: { rx: 38, ry: 33, crown: 0.44, trunk: 8.4 },
+}
+
+const DEFAULT_SHAPE: CrownShape = { rx: 32, ry: 25, crown: 0.37, trunk: 7 }
+
+interface CrownStyle {
+  lobes: number
+  notch: number
+  holes: number
+  point: number
+  squash: number
+}
+
+/**
+ * Every species carries its own crown silhouette: how many leaf clusters it
+ * has, how deeply the branch gaps cut between them, and how the shape is
+ * stretched. A birch is tall and pointed, a maple star-lobed and wide, an oak
+ * broad and dense, a willow flattened into a weeping fan.
+ */
+const CROWN_STYLES: Partial<Record<TreeVariant, CrownStyle>> = {
+  sapling: { lobes: 6, notch: 0.12, holes: 0, point: 0, squash: 1 },
+  round: { lobes: 8, notch: 0.18, holes: 1, point: 0, squash: 0.98 },
+  birch: { lobes: 5, notch: 0.32, holes: 1, point: 0.4, squash: 1.25 },
+  maple: { lobes: 8, notch: 0.42, holes: 2, point: 0, squash: 0.75 },
+  oak: { lobes: 12, notch: 0.18, holes: 3, point: 0, squash: 0.88 },
+  blossom: { lobes: 14, notch: 0.24, holes: 2, point: 0, squash: 0.92 },
+  willow: { lobes: 10, notch: 0.2, holes: 2, point: 0, squash: 0.6 },
+  mythical: { lobes: 9, notch: 0.32, holes: 2, point: 0.22, squash: 1 },
+}
+
+const DEFAULT_CROWN: CrownStyle = { lobes: 9, notch: 0.2, holes: 1, point: 0, squash: 1 }
+
+export function TreeShape({ variant, seed = 0.5 }: { variant: TreeVariant; seed?: number }) {
+  const info = SPECIES[variant] ?? SPECIES.round
+  const pal = PALETTE[variant] ?? PALETTE.round
+  // Height of the drawing box: a tall tree gets a tall canvas, a bush a short one.
+  const H = Math.max(42, Math.round(100 / info.aspect))
+  const rand = rng(seed * 617 + variant.length * 41 + H)
+  const cy = 50
+  const ground = H - 3
+  const uid = useId().replace(/[:]/g, '')
+  const crownId = `crown-${uid}`
+
+  return (
+    <svg
+      viewBox={`0 0 100 ${H}`}
+      preserveAspectRatio="xMidYMax meet"
+      className="h-full w-full overflow-visible"
+      aria-hidden
+    >
+      {/* cast shadow — sun is up and to the left, so it falls down-right */}
+      <ellipse cx={cy + 6} cy={ground} rx={28} ry={5.5} fill="#2b3524" opacity={0.16} />
+      <ellipse cx={cy + 4} cy={ground - 0.5} rx={17} ry={3.4} fill="#231f18" opacity={0.14} />
+
+      {variant === 'grass' && <Bush crownId={crownId} cy={cy} H={H} pal={pal} rand={rand} />}
+
+      {variant === 'dead' && <Dead cx={cy} ground={ground} H={H} pal={pal} rand={rand} />}
+
+      {['pine', 'cedar', 'redwood'].includes(variant) && (
+        <Conifer
+          crownId={crownId}
+          cx={cy}
+          ground={ground}
+          H={H}
+          pal={pal}
+          rand={rand}
+          variant={variant}
+        />
+      )}
+
+      {variant === 'bamboo' && <Bamboo cx={cy} ground={ground} H={H} pal={pal} rand={rand} />}
+
+      {['sapling', 'round', 'birch', 'maple', 'oak', 'blossom', 'willow', 'mythical'].includes(
+        variant,
+      ) && (
+        <Broadleaf
+          variant={variant}
+          crownId={crownId}
+          cx={cy}
+          ground={ground}
+          H={H}
+          pal={pal}
+          rand={rand}
+        />
+      )}
+    </svg>
+  )
+}
+
+/* ── broadleaf trees ──────────────────────────────────────────────────────── */
+
+function Broadleaf({
+  variant,
+  crownId,
+  cx,
+  ground,
+  H,
+  pal,
+  rand,
+}: {
+  variant: TreeVariant
+  crownId: string
+  cx: number
+  ground: number
+  H: number
+  pal: Tones
+  rand: () => number
+}) {
+  const shape = BROAD_SHAPES[variant] ?? DEFAULT_SHAPE
+  const crown = CROWN_STYLES[variant] ?? DEFAULT_CROWN
+
+  const crownY = H * shape.crown
+  const trunkTop = crownY + shape.ry * 0.56
+  const tw = shape.trunk
+
+  return (
+    <g>
+      {variant === 'mythical' && (
+        <ellipse cx={cx} cy={crownY} rx={shape.rx * 1.35} ry={shape.ry * 1.2} fill={pal.light} opacity={0.18} />
+      )}
+
+      {/* trunk, lit on the left face */}
+      <path
+        d={`M${cx - tw / 2} ${ground} L${cx - tw * 0.22} ${trunkTop} L${cx + tw * 0.22} ${trunkTop} L${cx + tw / 2} ${ground}Z`}
+        fill={pal.bark}
+      />
+      <path
+        d={`M${cx - tw / 2} ${ground} L${cx - tw * 0.22} ${trunkTop} L${cx - tw * 0.02} ${trunkTop} L${cx - tw * 0.14} ${ground}Z`}
+        fill={pal.barkLit}
+        opacity={variant === 'birch' ? 0.9 : 0.5}
+      />
+
+      {/* root flare */}
+      <path d={`M${cx - tw / 2 - 2.4} ${ground} L${cx - tw / 2 + 0.4} ${ground - 4.5} L${cx - tw * 0.1} ${ground}Z`} fill={pal.bark} />
+      <path d={`M${cx + tw / 2 + 2.2} ${ground} L${cx + tw / 2 - 0.4} ${ground - 4} L${cx + tw * 0.1} ${ground}Z`} fill={pal.bark} />
+
+      {variant === 'birch' &&
+        [0.28, 0.46, 0.64, 0.8].map((p) => (
+          <rect
+            key={p}
+            x={cx - tw * 0.34}
+            y={ground - (ground - trunkTop) * p}
+            width={tw * 0.5}
+            height={1.5}
+            rx={0.7}
+            fill={pal.deep}
+            opacity={0.5}
+          />
+        ))}
+
+      {/* two branches reaching into the crown */}
+      <path
+        d={`M${cx - 1} ${trunkTop + 4} L${cx - shape.rx * 0.5} ${crownY - 2}`}
+        stroke={pal.bark}
+        strokeWidth={2.4}
+        strokeLinecap="round"
+      />
+      <path
+        d={`M${cx + 1} ${trunkTop + 7} L${cx + shape.rx * 0.46} ${crownY + 2}`}
+        stroke={pal.bark}
+        strokeWidth={2}
+        strokeLinecap="round"
+      />
+
+      {/* the crown itself */}
+      <Crown
+        id={crownId}
+        cx={cx}
+        cy={crownY}
+        rx={shape.rx}
+        ry={shape.ry}
+        pal={pal}
+        rand={rand}
+        {...crown}
+      />
+
+      {variant === 'willow' &&
+        [0.16, 0.34, 0.62, 0.84].map((p, i) => {
+          const x = cx - shape.rx * 0.8 + shape.rx * 1.6 * p
+          const drop = shape.ry * (1.5 + rand() * 0.7)
           return (
             <path
               key={i}
-              d={`M${x} 90c-2-${h * 0.5}-${lean * 0.4}-${h * 0.8}-${lean} -${h}`}
-              stroke={i % 3 === 0 ? '#8fae7a' : i % 3 === 1 ? '#a8c48f' : '#c3d9a9'}
-              strokeWidth={2.4}
-              strokeLinecap="round"
+              d={`M${x} ${crownY + shape.ry * 0.3} q${i % 2 ? 3 : -3} ${drop * 0.6} ${i % 2 ? -1 : 1} ${drop}`}
+              stroke={pal.mid}
+              strokeWidth={1.6}
               fill="none"
-              opacity={0.9}
+              strokeLinecap="round"
+              opacity={0.85}
             />
           )
         })}
-        <ellipse cx="80" cy="88" rx="70" ry="6" fill="#b9d19d" opacity="0.5" />
-        {[30, 96, 132].map((cx, i) => (
-          <circle key={cx} cx={cx} cy={70 + i * 4} r={2.4} fill={i === 1 ? '#f7c9d6' : '#fdf1de'} opacity="0.9" />
-        ))}
-      </svg>
-    )
-  }
 
-  if (variant === 'mythical') {
-    return (
-      <svg viewBox={viewBox} className="h-full w-full" aria-hidden>
-        <defs>
-          <radialGradient id={`m-${gid}`} cx="50%" cy="40%" r="60%">
-            <stop offset="0%" stopColor="#4d3b6b" />
-            <stop offset="46%" stopColor="#33285a" />
-            <stop offset="76%" stopColor="#22344f" />
-            <stop offset="100%" stopColor="#1d3a3a" />
-          </radialGradient>
-          <linearGradient id={`mt-${gid}`} x1="0" y1="0" x2="1" y2="0">
-            <stop offset="0%" stopColor="#3a2d43" />
-            <stop offset="50%" stopColor="#54406b" />
-            <stop offset="100%" stopColor="#2b2338" />
-          </linearGradient>
-        </defs>
-        {/* unusual, twisting trunk */}
-        <path
-          d="M52 150c4-18-6-26 2-40 7-12-4-20 2-30"
-          stroke={`url(#mt-${gid})`}
-          strokeWidth="9"
-          strokeLinecap="round"
-          fill="none"
-        />
-        <path
-          d="M56 108c-10-8-16-18-20-28M58 92c9-6 15-15 19-24M54 76c-6-6-8-12-9-20"
-          stroke={`url(#mt-${gid})`}
-          strokeWidth="4"
-          strokeLinecap="round"
-          fill="none"
-        />
-        {/* dark multicoloured canopy */}
-        <circle cx="50" cy="52" r="30" fill={`url(#m-${gid})`} />
-        <circle cx="27" cy="64" r="19" fill="#2b3f5e" opacity="0.95" />
-        <circle cx="74" cy="60" r="20" fill="#263f42" opacity="0.95" />
-        <circle cx="50" cy="30" r="17" fill="#54406b" opacity="0.92" />
-        <circle cx="63" cy="42" r="11" fill="#7a4b7f" opacity="0.55" />
-        <circle cx="38" cy="48" r="9" fill="#3d5a63" opacity="0.6" />
-        {/* magical particles */}
-        {Array.from({ length: 9 }, (_, i) => (
-          <circle
-            key={i}
-            cx={22 + ((i * 19 + seed * 30) % 60)}
-            cy={26 + ((i * 23 + seed * 40) % 62)}
-            r={i % 3 === 0 ? 1.9 : 1.3}
-            fill={i % 3 === 0 ? '#f2d6ff' : i % 3 === 1 ? '#bfe6ff' : '#ffd9f0'}
-            opacity={0.75}
-          />
-        ))}
-        <ellipse cx="50" cy="148" rx="26" ry="3.4" fill="#4a3d5e" opacity="0.22" />
-      </svg>
-    )
-  }
+      {(variant === 'blossom' || variant === 'mythical') &&
+        Array.from({ length: 9 }, (_, i) => {
+          const a = rand() * Math.PI * 2
+          const r = 0.45 + rand() * 0.55
+          return (
+            <circle
+              key={i}
+              cx={cx + Math.cos(a) * shape.rx * r}
+              cy={crownY + Math.sin(a) * shape.ry * r}
+              r={1.1 + rand() * 0.9}
+              fill={variant === 'blossom' ? '#fff4f7' : '#f2e9ff'}
+              opacity={0.7}
+            />
+          )
+        })}
+    </g>
+  )
+}
 
-  if (variant === 'pine') {
-    return (
-      <svg viewBox={viewBox} className="h-full w-full" aria-hidden>
-        {defs}
-        <rect x="46.5" y="112" width="7" height="36" rx="2.5" fill={`url(#${trunk})`} />
-        <path d="M50 18 24 70h52L50 18z" fill={`url(#${deep})`} />
-        <path d="M50 48 20 103h60L50 48z" fill={`url(#${sage})`} />
-        <path d="M50 80 16 130h68L50 80z" fill={`url(#${deep})`} opacity="0.94" />
-        <path d="M50 18 24 70h26V18z" fill="#e8f2dd" opacity="0.35" />
-        <circle cx="60" cy="62" r="1.6" fill="#f8d3dd" opacity="0.9" />
-        <circle cx="38" cy="94" r="1.4" fill="#fbe4e9" opacity="0.85" />
-      </svg>
-    )
-  }
+/* ── conifers ─────────────────────────────────────────────────────────────── */
 
-  if (variant === 'blossom') {
-    return (
-      <svg viewBox={viewBox} className="h-full w-full" aria-hidden>
-        {defs}
-        <path d="M47 148c2-24 1-40 3-58h5c2 20 1 34 3 58z" fill={`url(#${trunk})`} />
-        <path
-          d="M52 106c-9-6-16-8-22-8M52 98c8-5 13-8 18-10"
-          stroke="#6b4e3d"
-          strokeWidth="2.4"
-          strokeLinecap="round"
-        />
-        <circle cx="50" cy="60" r="28" fill={`url(#${canopy})`} />
-        <circle cx="29" cy="75" r="18" fill={`url(#${canopy})`} />
-        <circle cx="71" cy="74" r="18" fill={`url(#${canopy})`} opacity="0.96" />
-        <circle cx="43" cy="42" r="12" fill="#fff2f5" opacity="0.55" />
-        {[0.15, 0.35, 0.55, 0.75, 0.9].map((_, i) => (
-          <circle
-            key={i}
-            cx={26 + ((i * 17 + seed * 20) % 50)}
-            cy={44 + ((i * 13 + seed * 30) % 42)}
-            r="1.9"
-            fill="#fff8fa"
-            opacity="0.85"
-          />
-        ))}
-        <ellipse cx="78" cy="56" rx="6" ry="2.6" fill="#b9cfa9" opacity="0.85" transform="rotate(-18 78 56)" />
-      </svg>
-    )
-  }
+function Conifer({
+  cx,
+  ground,
+  H,
+  pal,
+  rand,
+  variant,
+}: {
+  crownId: string
+  cx: number
+  ground: number
+  H: number
+  pal: Tones
+  rand: () => number
+  variant: TreeVariant
+}) {
+  const top = H * 0.1
+  const base = ground - 2
+  const span = base - top
+  // A pine carries broad skirts, a cedar stands narrower and denser, and a
+  // redwood is a thin column of many small tiers — three different spires.
+  const profile =
+    variant === 'redwood'
+      ? { tiers: 7, first: 9, grow: 9, drop: 0.34, notch: 0.24 }
+      : variant === 'cedar'
+        ? { tiers: 6, first: 11, grow: 13, drop: 0.3, notch: 0.26 }
+        : { tiers: 5, first: 13, grow: 18, drop: 0.3, notch: 0.2 }
 
-  if (variant === 'willow') {
-    return (
-      <svg viewBox={viewBox} className="h-full w-full" aria-hidden>
-        {defs}
-        <path d="M46.5 148c1.5-22 1-38 2.5-52h6c1.5 16 1 32 3 52z" fill={`url(#${trunk})`} />
-        <ellipse cx="50" cy="58" rx="31" ry="24" fill={`url(#${canopy})`} />
-        {[20, 30, 40, 50, 60, 70, 80].map((x, i) => (
-          <path
-            key={x}
-            d={`M${x} ${60 + (i % 2) * 4}c-3 16-4 26 ${i % 2 === 0 ? -1 : 1} 40`}
-            stroke={i % 3 === 0 ? '#e7a0b5' : '#f3bccc'}
-            strokeWidth="2.4"
-            strokeLinecap="round"
-            fill="none"
-            opacity="0.8"
-          />
-        ))}
-        <ellipse cx="40" cy="46" rx="9" ry="6" fill="#fff5f8" opacity="0.5" />
-      </svg>
-    )
-  }
-
-  if (variant === 'birch') {
-    return (
-      <svg viewBox={viewBox} className="h-full w-full" aria-hidden>
-        {defs}
-        <path d="M47.5 148c1-26 .5-42 2-62h6c1 20 1 38 2.5 62z" fill="#efe6da" />
-        <path d="M48 128h7M51 112h5M47.5 96h6M50 82h5" stroke="#8a7462" strokeWidth="1.8" strokeLinecap="round" />
-        <path d="M53 92c-6-5-10-7-15-8M53 84c6-5 10-7 14-8" stroke="#cfc2b2" strokeWidth="2.2" strokeLinecap="round" />
-        <ellipse cx="50" cy="52" rx="26" ry="24" fill={`url(#${sage})`} />
-        <ellipse cx="32" cy="66" rx="14" ry="12" fill={`url(#${sage})`} opacity="0.93" />
-        <ellipse cx="68" cy="64" rx="13" ry="12" fill={`url(#${sage})`} opacity="0.93" />
-        <ellipse cx="44" cy="40" rx="8" ry="5" fill="#f3f9ea" opacity="0.55" />
-        <circle cx="62" cy="56" r="1.8" fill="#f8d3dd" />
-        <circle cx="38" cy="48" r="1.6" fill="#fbe4e9" />
-      </svg>
-    )
-  }
-
-  if (variant === 'redwood') {
-    return (
-      <svg viewBox={viewBox} className="h-full w-full" aria-hidden>
-        {defs}
-        <path d="M45 150c2-20 2-34 5-52h2c3 18 2 32 4 52z" fill={`url(#${trunk})`} />
-        <path d="M50 6 30 52h40L50 6z" fill={`url(#${deep})`} />
-        <path d="M50 26 26 78h48L50 26z" fill={`url(#${sage})`} />
-        <path d="M50 52 23 108h54L50 52z" fill={`url(#${deep})`} />
-        <path d="M50 84 27 126h46L50 84z" fill={`url(#${sage})`} />
-        <path d="M50 6 30 52h20V6z" fill="#eef5e3" opacity="0.3" />
-        <circle cx="64" cy="70" r="1.8" fill="#f8d3dd" opacity="0.9" />
-        <circle cx="36" cy="100" r="1.5" fill="#fbe4e9" opacity="0.85" />
-      </svg>
-    )
-  }
-
-  // round oak (default) — a young cherry
+  // Each tier is one closed kite-shaped branch skirt: a wide triangle whose
+  // centre dips, the way a spruce reads from above. No self-intersections, so
+  // the silhouette stays crisp at any size.
   return (
-    <svg viewBox={viewBox} className="h-full w-full" aria-hidden>
-      {defs}
-      <path d="M46 148c2-22 1-36 3-52h6c2 16 1 30 3 52z" fill={`url(#${trunk})`} />
-      <path
-        d="M52 104c-7-6-13-9-19-10M52 96c7-6 13-9 18-11"
-        stroke="#6b4e3d"
-        strokeWidth="2.4"
-        strokeLinecap="round"
+    <g>
+      <rect x={cx - 2.6} y={top + span * 0.22} width={5.2} height={base - top - span * 0.16} rx={1.4} fill={pal.bark} />
+      <path d={`M${cx - 5} ${base + 1.5} L${cx} ${base - 2} L${cx + 5} ${base + 1.5}Z`} fill={pal.bark} opacity={0.9} />
+      {Array.from({ length: profile.tiers }, (_, i) => {
+        const p = profile.tiers === 1 ? 1 : i / (profile.tiers - 1)
+        const y = top + span * (0.14 + p * 0.62)
+        const half = (profile.first + p * profile.grow) * (0.95 + rand() * 0.1)
+        const drop = span * profile.drop
+        // The lower edge is notched rather than a smooth triangle, so each
+        // tier reads as a spray of needles with branch gaps in between.
+        const edge: Array<[number, number]> = [
+          [cx, y - drop * 0.62],
+          [cx + half * 0.55, y - drop * 0.14],
+          [cx + half, y + drop * 0.04],
+          [cx + half * 0.62, y + drop * (0.18 + profile.notch * 0.5)],
+          [cx + half * 0.3, y + drop * 0.27],
+          [cx, y + drop * 0.5],
+          [cx - half * 0.3, y + drop * 0.27],
+          [cx - half * 0.62, y + drop * (0.18 + profile.notch * 0.5)],
+          [cx - half, y + drop * 0.04],
+          [cx - half * 0.55, y - drop * 0.14],
+        ]
+        const skirt = `M${edge.map(([x, yy]) => `${x.toFixed(1)} ${yy.toFixed(1)}`).join('L')}Z`
+        return (
+          <g key={i}>
+            <path d={skirt} fill={pal.mid} />
+            <path d={`M${cx} ${y - drop * 0.55}L${cx - half * 0.88} ${y}L${cx} ${y + drop * 0.42}Z`} fill={pal.light} opacity={0.8} />
+            <path d={`M${cx} ${y - drop * 0.55}L${cx + half * 0.92} ${y}L${cx} ${y + drop * 0.46}Z`} fill={pal.deep} opacity={0.5} />
+          </g>
+        )
+      })}
+    </g>
+  )
+}
+
+/* ── bamboo ───────────────────────────────────────────────────────────────── */
+
+function Bamboo({
+  cx,
+  ground,
+  H,
+  pal,
+  rand,
+}: {
+  cx: number
+  ground: number
+  H: number
+  pal: Tones
+  rand: () => number
+}) {
+  const stalks = [
+    { x: cx - 11, h: 0.62, lean: -2.5 },
+    { x: cx - 2, h: 0.78, lean: 1 },
+    { x: cx + 7, h: 0.68, lean: 3 },
+    { x: cx + 14, h: 0.5, lean: 4.5 },
+  ]
+  return (
+    <g>
+      {stalks.map((stalk, i) => {
+        const topY = H - H * stalk.h - 2
+        return (
+          <g key={i}>
+            <path
+              d={`M${stalk.x} ${ground} Q${stalk.x + stalk.lean * 0.4} ${(ground + topY) / 2} ${stalk.x + stalk.lean} ${topY}`}
+              stroke={i % 2 ? pal.mid : pal.light}
+              strokeWidth={3.6}
+              strokeLinecap="round"
+              fill="none"
+            />
+            {[0.3, 0.5, 0.7, 0.88].map((p) => {
+              const y = ground - (ground - topY) * p
+              const x = stalk.x + stalk.lean * p
+              return (
+                <path
+                  key={p}
+                  d={`M${x - 2.6} ${y} L${x + 2.6} ${y - 0.4}`}
+                  stroke={pal.deep}
+                  strokeWidth={1.1}
+                  strokeLinecap="round"
+                  opacity={0.65}
+                />
+              )
+            })}
+            {[0, 1, 2].map((n) => {
+              const side = n === 0 ? -1 : 1
+              const y = topY + n * 6 + rand() * 4
+              return (
+                <path
+                  key={n}
+                  d={facet(stalk.x + stalk.lean + side * (7 + n * 2), y, 8 - n, 3.2, rand, 6, 0.2)}
+                  fill={n === 0 ? pal.light : pal.mid}
+                  opacity={0.9}
+                />
+              )
+            })}
+          </g>
+        )
+      })}
+    </g>
+  )
+}
+
+/* ── the green bush (ground cover) ────────────────────────────────────────── */
+
+function Bush({
+  crownId,
+  cy,
+  H,
+  pal,
+  rand,
+}: {
+  crownId: string
+  cy: number
+  H: number
+  pal: Tones
+  rand: () => number
+}) {
+  return (
+    <g>
+      {/* a short woody stem so it sits on the ground instead of floating */}
+      <rect x={cy - 1.5} y={H * 0.62} width={3} height={H * 0.5} rx={1.2} fill={pal.bark} />
+      <Crown
+        id={crownId}
+        cx={cy}
+        cy={H * 0.5}
+        rx={38}
+        ry={22}
+        pal={pal}
+        rand={rand}
+        lobes={12}
+        notch={0.1}
+        holes={1}
+        point={0}
+        squash={0.95}
       />
-      <circle cx="50" cy="62" r="25" fill={`url(#${canopy})`} />
-      <circle cx="31" cy="75" r="17" fill={`url(#${canopy})`} />
-      <circle cx="70" cy="73" r="18" fill={`url(#${canopy})`} opacity="0.97" />
-      <circle cx="56" cy="46" r="14" fill="#fff4f7" opacity="0.42" />
-      <ellipse cx="82" cy="66" rx="6" ry="2.4" fill="#b9cfa9" opacity="0.8" transform="rotate(20 82 66)" />
-    </svg>
+    </g>
+  )
+}
+
+/* ── the dead tree ────────────────────────────────────────────────────────── */
+
+function Dead({
+  cx,
+  ground,
+  H,
+  pal,
+  rand,
+}: {
+  cx: number
+  ground: number
+  H: number
+  pal: Tones
+  rand: () => number
+}) {
+  const top = H * 0.16
+  const mid = ground - (ground - top) * 0.45
+  return (
+    <g>
+      {/* a cold hollow of mist at its feet */}
+      <ellipse cx={cx} cy={ground - 2} rx={26} ry={7} fill={pal.rim} opacity={0.18} />
+
+      {/* gnarled trunk */}
+      <path
+        d={`M${cx - 4.6} ${ground} C${cx - 5.4} ${ground - 6} ${cx - 1.6} ${mid + 8} ${cx - 2.2} ${mid} C${cx - 2.8} ${mid - 12} ${cx + 0.6} ${top + 10} ${cx - 0.4} ${top} L${cx + 3.2} ${top} C${cx + 3.6} ${top + 12} ${cx + 5.4} ${mid - 10} ${cx + 3.4} ${mid} C${cx + 2.6} ${mid + 9} ${cx + 4.2} ${ground - 8} ${cx + 4.8} ${ground}Z`}
+        fill={pal.bark}
+      />
+      <path
+        d={`M${cx - 4.6} ${ground} C${cx - 5.4} ${ground - 6} ${cx - 1.6} ${mid + 8} ${cx - 2.2} ${mid} C${cx - 2.8} ${mid - 12} ${cx + 0.6} ${top + 10} ${cx - 0.4} ${top} L${cx + 0.4} ${top} C${cx + 0.6} ${top + 14} ${cx - 0.6} ${mid - 8} ${cx + 0.2} ${mid} L${cx - 0.8} ${ground}Z`}
+        fill={pal.barkLit}
+        opacity={0.45}
+      />
+
+      {/* dead limbs, thin and dry */}
+      {[
+        `M${cx - 1} ${mid - 4} C${cx - 10} ${mid - 10} ${cx - 16} ${mid - 18} ${cx - 20} ${mid - 26}`,
+        `M${cx + 2} ${mid + 2} C${cx + 11} ${mid - 2} ${cx + 17} ${mid - 8} ${cx + 21} ${mid - 16}`,
+        `M${cx - 0.5} ${top + 14} C${cx - 7} ${top + 6} ${cx - 12} ${top + 4} ${cx - 15} ${top - 6}`,
+        `M${cx - 16} ${mid - 20} C${cx - 20} ${mid - 24} ${cx - 22} ${mid - 30} ${cx - 23} ${mid - 34}`,
+        `M${cx + 17} ${mid - 10} C${cx + 21} ${mid - 12} ${cx + 24} ${mid - 18} ${cx + 24} ${mid - 22}`,
+      ].map((d, i) => (
+        <path
+          key={i}
+          d={d}
+          stroke={i % 2 ? pal.mid : pal.deep}
+          strokeWidth={i < 2 ? 2.6 : 1.7}
+          strokeLinecap="round"
+          fill="none"
+        />
+      ))}
+
+      {/* a hollow, and two pale sparks inside it */}
+      <ellipse cx={cx + 0.8} cy={mid + 6} rx={2.6} ry={4} fill={pal.rim} opacity={0.8} />
+      <circle cx={cx + 0.2} cy={mid + 5} r={0.7} fill="#dfe8d6" opacity={0.5} />
+      <circle cx={cx + 1.8} cy={mid + 5.4} r={0.7} fill="#dfe8d6" opacity={0.42} />
+
+      {/* dry roots */}
+      <path d={`M${cx - 4} ${ground} l-5 1.6`} stroke={pal.deep} strokeWidth={1.8} strokeLinecap="round" />
+      <path d={`M${cx + 4} ${ground} l5 1.4`} stroke={pal.deep} strokeWidth={1.8} strokeLinecap="round" />
+      {rand() > 0.5 && (
+        <path d={`M${cx + 21} ${mid - 16} l3 -3`} stroke={pal.deep} strokeWidth={1.2} strokeLinecap="round" />
+      )}
+    </g>
   )
 }

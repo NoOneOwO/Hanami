@@ -4,9 +4,8 @@ A calm personal productivity garden: tasks with three-dimensional classification
 importance score from 1–10, deadlines and reminders, a full history, analytics, and a
 forest where every completed task grows exactly one plant.
 
-Built with React + TypeScript + Vite + Tailwind, Supabase (PostgreSQL + Auth) as the
-source of truth, IndexedDB for offline cache and an outbox queue, and Capacitor for the
-Android app.
+Built with React + TypeScript + Vite + Tailwind, its own account system (PBKDF2 password
+hashing + signed JWT sessions), IndexedDB for storage, and Capacitor for the Android app.
 
 ## What exists today
 
@@ -19,20 +18,26 @@ Android app.
 | Reminders (in-app scheduler + Android local notifications) | working on device after `cap sync` |
 | Calendar (month / week / day, completion indicators) | working |
 | Analytics | working |
-| Offline queue + auto-sync | working |
+| Accounts: username, email, password, JWT sessions | working |
+| Profiles: avatar upload, bio, search and public profiles | working |
 | History archive with timeline + CSV/PDF export | not yet built |
 | GitHub repository + Actions APK | workflow added; repository not created |
 
-## 1. Configure Supabase
+## 1. Accounts and storage
 
-1. Create a project at [supabase.com](https://supabase.com) (or reuse the existing one).
-2. SQL Editor → run `supabase/migrations/0001_hanami_schema.sql`, then
-   `supabase/migrations/0002_importance_and_plants.sql`.
-3. **Authentication → Sign In / Providers → Email → turn "Confirm email" OFF.**
-   Sakura Garden signs users in immediately after sign-up, and the built-in mailer is
-   limited to 2 emails per hour, so confirmation emails only get in the way.
-4. Copy `.env.example` to `.env.local` and fill in the project URL and the **anon** key.
-   Never put the service-role key in the client.
+Hanami runs on its own account system, entirely in the browser for now:
+
+- **Sign-up** takes a username, email and password (at least 8 characters).
+- Passwords are salted and hashed with PBKDF2-SHA256 (210k iterations) through WebCrypto.
+- Signing in issues an HS256 JWT with a 7-day expiry that is verified on every reload.
+- Each account's tasks, categories, trees and profile — including the uploaded picture —
+  are stored in IndexedDB on this device.
+
+When the hosted backend is added, `src/lib/auth` and `src/lib/local/workspace.ts` are the
+only modules that need to change; the UI already talks to them through plain functions.
+
+Every account created on this device can be found from **Gardeners**, where their
+profile picture, bio and completed work are visible to other signed-in users.
 
 ## 2. Run the web app
 
@@ -65,11 +70,9 @@ The workflow is `.github/workflows/android-debug-apk.yml` and produces an instal
 debug APK.
 
 1. Push this project to GitHub (see `docs` note below if you have no repository yet).
-2. Repository → **Settings → Secrets and variables → Actions** → add
-   `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (the public anon key).
-3. Repository → **Actions → Build Sakura Garden APK → Run workflow**.
-4. When it finishes, open the run and download the **sakura-garden-debug-apk** artifact.
-5. On the phone, unzip the artifact and tap `app-debug.apk`; allow "Install unknown apps"
+2. Repository → **Actions → Build Sakura Garden APK → Run workflow**.
+3. When it finishes, open the run and download the **sakura-garden-debug-apk** artifact.
+4. On the phone, unzip the artifact and tap `app-debug.apk`; allow "Install unknown apps"
    for your browser or file manager when asked.
 
 Release signing is deliberately not configured: create a keystore locally, keep it and
@@ -83,25 +86,16 @@ output `dist`. Navigation uses URL hashes, so no SPA rewrite rule is needed.
 
 1. Vercel → **Add New → Project** → import this GitHub repository.
 2. Framework preset stays **Vite** (build/output are already pinned in `vercel.json`).
-3. **Settings → Environment Variables** → add both for Production, Preview and Development:
-   - `VITE_SUPABASE_URL` — your Supabase project URL
-   - `VITE_SUPABASE_ANON_KEY` — the anon / publishable key (never the service-role key)
-4. Deploy. Every later push to the default branch redeploys automatically.
-
-Because `VITE_*` values are inlined at build time, changing them requires a redeploy.
-In Supabase, add the Vercel domain under **Authentication → URL Configuration** if you
-enable email confirmation or redirects later.
+3. No environment variables are required. Deploy. Every later push to the default branch
+   redeploys automatically.
 
 ## Project layout
 
 ```
 src/
   components/   UI shell, task form/detail/card, forest scene, tree shapes
-  lib/          supabase client, data layer (api/mappers/ops/sync/offline), forest + importance rules
-  pages/        Home, Tasks, Calendar, Forest, Analytics, Settings
-  store/        AppStore (auth session, optimistic state, offline queue, reminders)
-supabase/migrations/
-  0001_hanami_schema.sql          tables, RLS, RPCs
-  0002_importance_and_plants.sql  importance score, plant families, persistent plants
+  lib/          auth (crypto, accounts, sessions), local storage, forest + importance rules
+  pages/        Home, Tasks, Calendar, Forest, Analytics, Gardeners, Profile, Settings
+  store/        AppStore (session, optimistic state, local saves, reminders)
 android/        Capacitor Android project (generated, safe to edit res/)
 ```

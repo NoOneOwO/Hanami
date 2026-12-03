@@ -10,6 +10,7 @@ import {
 } from 'date-fns'
 import { motion } from 'framer-motion'
 import {
+  ArrowRight,
   BarChart3,
   Brain,
   CheckCircle2,
@@ -26,6 +27,7 @@ import { useStore } from '../store/AppStore'
 import { useUi } from '../store/UiProvider'
 import { BarChart, DistributionRow, Donut } from '../components/charts'
 import { Button, EmptyState } from '../components/ui'
+import { buildWisdom } from '../lib/wisdom'
 import { percent } from '../lib/utils'
 
 const EFFORT_COLORS = { low: '#9fbccb', medium: '#c6b2d6', high: '#e39cb0' }
@@ -36,6 +38,96 @@ export function AnalyticsPage() {
   const { state, seedExamples } = useStore()
   const { navigate } = useUi()
   const completed = state.tasks.filter((t) => t.completed && t.completedAt)
+  const wisdom = buildWisdom(state)
+  const wisdomPanel = (
+    <section className="relative overflow-hidden rounded-2xl border border-[rgba(var(--accent-rgb)/0.26)] bg-[linear-gradient(152deg,rgba(var(--accent-rgb)/0.1),rgba(255,255,255,0.02))] p-4 sm:p-5">
+      <div className="pointer-events-none absolute -right-16 -top-24 h-64 w-64 rounded-full bg-[radial-gradient(circle,rgba(var(--accent-rgb)/0.2),transparent_70%)]" />
+      <div className="relative">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <p className="flex items-center gap-1.5 text-[10.5px] uppercase tracking-[0.16em] text-mist-400">
+              <Brain size={12} className="text-[rgb(var(--accent-rgb))]" /> Wisdom
+            </p>
+            <h2 className="mt-1 font-display text-[20px] font-light leading-tight text-white">
+              What your successes and misses are telling you
+            </h2>
+          </div>
+          <span className="rounded-full border border-[rgba(var(--accent-rgb)/0.4)] bg-[rgba(var(--accent-rgb)/0.14)] px-2.5 py-1 text-[9.5px] uppercase tracking-[0.14em] text-[rgb(var(--accent-rgb))]">
+            Read from your own record
+          </span>
+        </div>
+
+        <p className="mt-3 max-w-3xl text-[13px] font-light leading-relaxed text-mist-200">
+          {wisdom.verdict}
+        </p>
+
+        {wisdom.stats.length > 0 && (
+          <div className="mt-3.5 flex flex-wrap gap-2">
+            {wisdom.stats.map((stat) => (
+              <div
+                key={stat.label}
+                className="rounded-xl border border-white/8 bg-black/15 px-3 py-1.5"
+              >
+                <p className="font-display text-[15px] font-light leading-none text-white">{stat.value}</p>
+                <p className="mt-1 text-[9px] uppercase tracking-[0.14em] text-mist-500">{stat.label}</p>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {wisdom.points.length > 0 && (
+          <div className="mt-4 grid gap-2.5 md:grid-cols-2">
+            {wisdom.points.map((point, i) => {
+              const Icon =
+                point.kind === 'strength' ? CheckCircle2 : point.kind === 'risk' ? TriangleAlert : TrendingUp
+              const tone =
+                point.kind === 'strength'
+                  ? 'text-emerald-200/80'
+                  : point.kind === 'risk'
+                    ? 'text-amber-200/80'
+                    : 'text-[rgb(var(--accent-rgb))]'
+              return (
+                <motion.div
+                  key={point.title}
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ delay: i * 0.05 }}
+                  className="rounded-xl border border-white/8 bg-white/[0.03] p-3"
+                >
+                  <p className={`flex items-center gap-1.5 text-[11px] font-medium ${tone}`}>
+                    <Icon size={12} className="shrink-0" />
+                    {point.title}
+                  </p>
+                  <p className="mt-1.5 text-[11.5px] font-light leading-relaxed text-mist-400">
+                    {point.body}
+                  </p>
+                </motion.div>
+              )
+            })}
+          </div>
+        )}
+
+        {wisdom.next.length > 0 && (
+          <div className="mt-4 rounded-xl border border-white/8 bg-black/15 p-3">
+            <p className="text-[10px] uppercase tracking-[0.16em] text-mist-500">Next week, try this</p>
+            <ul className="mt-2 space-y-1.5">
+              {wisdom.next.map((line) => (
+                <li key={line} className="flex items-start gap-2 text-[12px] font-light leading-relaxed text-mist-300">
+                  <ArrowRight size={11} className="mt-1 shrink-0 text-[rgb(var(--accent-rgb))]/80" />
+                  {line}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        <p className="mt-3 text-[10px] font-light leading-relaxed text-mist-600">
+          Written on this device from your own task history — deadlines, completions, reschedules and the
+          bare trees in your forest. No task title is sent anywhere.
+        </p>
+      </div>
+    </section>
+  )
 
   const data = useMemo(() => {
     const today = new Date()
@@ -141,6 +233,7 @@ export function AnalyticsPage() {
             </div>
           }
         />
+        <div className="mt-4">{wisdomPanel}</div>
       </div>
     )
   }
@@ -315,6 +408,8 @@ export function AnalyticsPage() {
           )}
         </div>
       </div>
+
+      {wisdomPanel}
     </div>
   )
 }

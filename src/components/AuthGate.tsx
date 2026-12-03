@@ -1,16 +1,16 @@
 import { useState, type ReactNode } from 'react'
 import {
   ArrowRight,
-  Database,
+  AtSign,
   Flower2,
-  KeyRound,
   Leaf,
   Loader2,
   LogIn,
+  Mail,
   ShieldCheck,
   UserPlus,
 } from 'lucide-react'
-import { supabase } from '../lib/supabase'
+import { signIn, signUp } from '../lib/auth'
 import { useStore } from '../store/AppStore'
 import { Button, LabeledField, TextInput } from './ui'
 import { cx } from '../lib/utils'
@@ -40,30 +40,10 @@ function Brand() {
   )
 }
 
-const FRIENDLY: Array<[RegExp, string]> = [
-  [/invalid login credentials/i, 'That email and password do not match an account.'],
-  [
-    /email not confirmed/i,
-    'This Supabase project still requires email confirmation. Turn off “Confirm email” in Authentication → Sign In / Providers → Email, then try again.',
-  ],
-  [/user already registered/i, 'An account with this email already exists. Try signing in instead.'],
-  [/password should be at least/i, 'Choose a password with at least 6 characters.'],
-  [/unable to validate email/i, 'That email address does not look valid.'],
-  [
-    /rate limit|too many/i,
-    'Supabase is rate-limiting sign-in attempts from this network. Wait a little, or raise the limits in Authentication → Rate Limits.',
-  ],
-  [/network|fetch/i, 'The connection dropped. Check your internet and try again.'],
-]
-
-function friendly(message: string): string {
-  const hit = FRIENDLY.find(([pattern]) => pattern.test(message))
-  return hit ? hit[1] : message
-}
-
 export function AuthScreen() {
   const { pushToast } = useStore()
   const [mode, setMode] = useState<'signin' | 'signup'>('signin')
+  const [username, setUsername] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
@@ -71,15 +51,9 @@ export function AuthScreen() {
   const [error, setError] = useState('')
 
   const submit = async () => {
-    if (!supabase) return
     setError('')
-    const address = email.trim()
-    if (!address || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(address)) {
-      setError('Enter a valid email address.')
-      return
-    }
-    if (password.length < 6) {
-      setError('Passwords need at least 6 characters.')
+    if (password.length < 8) {
+      setError('Passwords need at least 8 characters.')
       return
     }
     if (mode === 'signup' && password !== confirmPassword) {
@@ -89,41 +63,14 @@ export function AuthScreen() {
     setBusy(true)
     try {
       if (mode === 'signup') {
-        const { data, error: signUpError } = await supabase.auth.signUp({
-          email: address,
-          password,
-        })
-        if (signUpError) {
-          setError(friendly(signUpError.message))
-          return
-        }
-        // With email confirmation off, signUp already returns a live session.
-        // If the project still has confirmation enabled, sign in right away so
-        // the account is usable — the session listener opens the dashboard.
-        if (!data.session) {
-          const { error: signInError } = await supabase.auth.signInWithPassword({
-            email: address,
-            password,
-          })
-          if (signInError) {
-            setError(friendly(signInError.message))
-            return
-          }
-        }
-        pushToast('Welcome to Hanami', 'Your garden now lives in PostgreSQL.', 'success')
+        await signUp({ username, email, password })
+        pushToast('Welcome to Hanami', `Your garden is ready, @${username.trim()}.`, 'success')
       } else {
-        const { error: signInError } = await supabase.auth.signInWithPassword({
-          email: address,
-          password,
-        })
-        if (signInError) {
-          setError(friendly(signInError.message))
-          return
-        }
+        await signIn(username, password)
         pushToast('Signed in', 'Your saved garden is loading.', 'success')
       }
     } catch (err) {
-      setError(friendly(err instanceof Error ? err.message : 'Sign-in failed.'))
+      setError(err instanceof Error ? err.message : 'Something went wrong. Try again.')
     } finally {
       setBusy(false)
     }
@@ -138,14 +85,15 @@ export function AuthScreen() {
             {mode === 'signin' ? 'Return to your garden' : 'Begin a garden of your own'}
           </h1>
           <p className="mt-1.5 text-[11.5px] font-light leading-relaxed text-mist-500">
-            Tasks, deadlines, notes, reminders and every tree are stored in your private PostgreSQL
-            account — not in this browser.
+            Your own account, signed in with a password and a secure session token. Tasks, notes and
+            every tree stay private to you.
           </p>
 
           <div className="mt-4 flex rounded-xl border border-white/10 bg-[#fffaf6]/70 p-0.5">
             {(['signin', 'signup'] as const).map((key) => (
               <button
                 key={key}
+                type="button"
                 onClick={() => {
                   setMode(key)
                   setError('')
@@ -171,17 +119,34 @@ export function AuthScreen() {
               void submit()
             }}
           >
-            <LabeledField label="Email">
+            <LabeledField
+              label={mode === 'signin' ? 'Username or email' : 'Username'}
+              hint={mode === 'signup' ? 'letters, numbers, _' : undefined}
+            >
               <TextInput
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@example.com"
-                autoComplete="email"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                placeholder={mode === 'signin' ? 'sakura or you@example.com' : 'sakura'}
+                autoComplete="username"
+                autoCapitalize="none"
+                spellCheck={false}
                 autoFocus
               />
             </LabeledField>
-            <LabeledField label="Password" hint={mode === 'signup' ? 'at least 6 characters' : undefined}>
+
+            {mode === 'signup' && (
+              <LabeledField label="Email">
+                <TextInput
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  autoComplete="email"
+                />
+              </LabeledField>
+            )}
+
+            <LabeledField label="Password" hint={mode === 'signup' ? 'at least 8 characters' : undefined}>
               <TextInput
                 type="password"
                 value={password}
@@ -190,6 +155,7 @@ export function AuthScreen() {
                 autoComplete={mode === 'signup' ? 'new-password' : 'current-password'}
               />
             </LabeledField>
+
             {mode === 'signup' && (
               <LabeledField label="Confirm password">
                 <TextInput
@@ -219,91 +185,20 @@ export function AuthScreen() {
             </Button>
           </form>
 
-          <p className="mt-4 flex items-start gap-2 border-t border-white/8 pt-3 text-[10.5px] font-light leading-relaxed text-mist-600">
-            <ShieldCheck size={13} className="mt-0.5 shrink-0 text-[rgb(var(--accent-rgb))]" />
-            Row Level Security restricts every table to your own account. The service-role key is
-            never part of this app.
-          </p>
-        </div>
-      </div>
-    </Shell>
-  )
-}
-
-export function SetupScreen() {
-  return (
-    <Shell>
-      <div className="w-full max-w-[560px]">
-        <Brand />
-        <div className="glass p-5 sm:p-7">
-          <div className="flex items-center gap-2 text-[10.5px] uppercase tracking-[0.18em] text-mist-500">
-            <Database size={13} /> one-time setup
-          </div>
-          <h1 className="mt-2 font-display text-[24px] font-light text-white">
-            Connect your Supabase project
-          </h1>
-          <p className="mt-1.5 text-[12px] font-light leading-relaxed text-mist-500">
-            Hanami stores everything in PostgreSQL. Two steps connect this app to your project.
-          </p>
-
-          <ol className="mt-4 space-y-3">
-            <li className="rounded-xl border border-white/8 bg-[#fffaf6]/70 p-3">
-              <p className="flex items-center gap-1.5 text-[12px] font-medium text-mist-100">
-                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[rgba(var(--accent-rgb)/0.18)] text-[10px] text-[rgb(var(--accent-rgb))]">
-                  1
-                </span>
-                Create the tables
-              </p>
-              <p className="mt-1.5 text-[11.5px] font-light leading-relaxed text-mist-500">
-                Open your Supabase project → <span className="text-mist-300">SQL Editor</span>, paste
-                the contents of{' '}
-                <code className="rounded bg-white/[0.06] px-1 py-0.5 text-[10.5px] text-mist-200">
-                  supabase/migrations/0001_hanami_schema.sql
-                </code>{' '}
-                and run it. It creates the tables, policies, triggers and functions.
-              </p>
-            </li>
-            <li className="rounded-xl border border-white/8 bg-[#fffaf6]/70 p-3">
-              <p className="flex items-center gap-1.5 text-[12px] font-medium text-mist-100">
-                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[rgba(var(--accent-rgb)/0.18)] text-[10px] text-[rgb(var(--accent-rgb))]">
-                  2
-                </span>
-                Add the project keys
-              </p>
-              <p className="mt-1.5 text-[11.5px] font-light leading-relaxed text-mist-500">
-                In <span className="text-mist-300">Project Settings → API</span>, copy the project
-                URL and the <span className="text-mist-300">anon / publishable</span> key into{' '}
-                <code className="rounded bg-white/[0.06] px-1 py-0.5 text-[10.5px] text-mist-200">
-                  .env.local
-                </code>{' '}
-                at the project root:
-              </p>
-              <pre className="mt-2 overflow-x-auto rounded-lg bg-[#3d3229] px-3 py-2 text-[10.5px] leading-relaxed text-[#f6e7df]">
-{`VITE_SUPABASE_URL=https://xxxx.supabase.co
-VITE_SUPABASE_ANON_KEY=eyJhbGciOi...`}
-              </pre>
-              <p className="mt-1.5 flex items-center gap-1.5 text-[10.5px] text-mist-600">
-                <KeyRound size={11} /> Never use the service-role key in a frontend app.
-              </p>
-              <p className="mt-1.5 text-[10.5px] font-light leading-relaxed text-mist-600">
-                In <span className="text-mist-400">Authentication → Sign In / Providers → Email</span>{' '}
-                turn <span className="text-mist-400">Confirm email</span> off. Hanami signs new
-                accounts in immediately — no verification mail, no link to follow.
-              </p>
-            </li>
-          </ol>
-
-          <div className="mt-4 flex flex-wrap items-center gap-2">
-            <Button variant="primary" onClick={() => window.location.reload()} icon={<ArrowRight size={14} />}>
-              Reload the app
-            </Button>
-            <span className="text-[10.5px] text-mist-600">
-              Restart the dev server after changing .env.local.
-            </span>
+          <div className="mt-4 space-y-1.5 border-t border-white/8 pt-3 text-[10.5px] font-light leading-relaxed text-mist-600">
+            <p className="flex items-start gap-2">
+              <ShieldCheck size={13} className="mt-0.5 shrink-0 text-[rgb(var(--accent-rgb))]" />
+              Passwords are salted and hashed with PBKDF2-SHA256. Sessions are signed JWTs kept on
+              this device.
+            </p>
+            <p className="flex items-start gap-2">
+              <AtSign size={13} className="mt-0.5 shrink-0 text-[rgb(var(--accent-rgb))]" />
+              Your username is how other gardeners find and view your profile.
+            </p>
           </div>
         </div>
         <p className="mt-4 flex items-center justify-center gap-1.5 text-[10.5px] text-mist-600">
-          <Leaf size={11} /> Supabase Postgres · Auth · Row Level Security
+          <Leaf size={11} /> <Mail size={11} /> Your email is never shown on your public profile
         </p>
       </div>
     </Shell>
@@ -317,10 +212,9 @@ export function LoadErrorScreen({ message, onRetry }: { message: string; onRetry
       <div className="w-full max-w-[440px]">
         <Brand />
         <div className="glass p-6">
-          <h1 className="font-display text-[21px] font-light text-white">The garden could not be reached</h1>
+          <h1 className="font-display text-[21px] font-light text-white">The garden could not be opened</h1>
           <p className="mt-2 text-[12px] font-light leading-relaxed text-mist-500">
-            Your data is safe in PostgreSQL — this device simply could not read it. Check your
-            connection, then try again.
+            Your data is still on this device — it simply could not be read just now. Try again.
           </p>
           <p className="mt-3 rounded-lg border border-rose-500/20 bg-rose-500/[0.06] px-2.5 py-2 text-[11px] text-rose-300">
             {message}

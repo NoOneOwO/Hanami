@@ -1,20 +1,20 @@
 import { AlertTriangle, Check, CloudOff, Loader2, RefreshCw } from 'lucide-react'
 import { useStore } from '../store/AppStore'
 import { cx } from '../lib/utils'
-import type { SyncStatus } from '../lib/db/sync'
+import type { SyncStatus } from '../lib/local/sync'
 
 const LABEL: Record<SyncStatus, string> = {
   idle: 'All changes saved',
   loading: 'Loading your garden…',
   saving: 'Saving…',
-  saved: 'Saved ✓',
-  retrying: 'Unable to save. Retrying…',
+  saved: 'Saved',
+  retrying: 'Could not save on this device',
   offline: 'Offline · kept locally',
 }
 
 /**
- * Small, honest save indicator: "Saved ✓" only appears after PostgreSQL has
- * acknowledged the write.
+ * Small, honest save indicator: "Saved" only appears after the change has
+ * been written to this device's storage.
  */
 export function SyncBadge({ compact = false }: { compact?: boolean }) {
   const { sync, retrySync } = useStore()

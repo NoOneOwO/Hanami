@@ -13,6 +13,7 @@ import {
 import { createPortal } from 'react-dom'
 import { motion } from 'framer-motion'
 import { X } from 'lucide-react'
+import { SPRING_PANEL } from '../lib/motion'
 import { cx } from '../lib/utils'
 
 /* ── Button ─────────────────────────────────────────────────────────────── */
@@ -143,8 +144,8 @@ export function Toggle({
       >
         <span
           className={cx(
-            'absolute top-0.5 h-4.5 w-4.5 rounded-full bg-[#fffdf9] shadow transition-all duration-300',
-            checked ? 'left-[calc(100%-1.375rem)]' : 'left-0.5',
+            'absolute left-0.5 top-0.5 rounded-full bg-[#fffdf9] shadow transition-transform duration-200 ease-[cubic-bezier(0.23,1,0.32,1)]',
+            checked ? 'translate-x-[22px]' : 'translate-x-0',
           )}
           style={{ height: 18, width: 18 }}
         />
@@ -264,7 +265,7 @@ export function Modal({
   subtitle?: string
   children: ReactNode
   footer?: ReactNode
-  size?: 'md' | 'lg'
+  size?: 'md' | 'lg' | 'xl'
 }) {
   const panelRef = useRef<HTMLDivElement>(null)
 
@@ -289,7 +290,7 @@ export function Modal({
       className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-6"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
-      transition={{ duration: 0.22, ease: 'easeOut' }}
+      transition={{ duration: 0.2, ease: 'easeOut' }}
     >
           <div
             className="absolute inset-0 bg-[#5c4640]/25 backdrop-blur-sm"
@@ -300,12 +301,12 @@ export function Modal({
             role="dialog"
             aria-modal="true"
             aria-label={title}
-            initial={{ opacity: 0, y: 26, scale: 0.985 }}
+            initial={{ opacity: 0, y: 30, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            transition={{ type: 'spring', stiffness: 320, damping: 30 }}
+            transition={SPRING_PANEL}
             className={cx(
               'glass-deep relative flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-[26px] sm:rounded-[26px]',
-              size === 'lg' ? 'sm:max-w-3xl' : 'sm:max-w-xl',
+              size === 'xl' ? 'sm:max-w-5xl' : size === 'lg' ? 'sm:max-w-3xl' : 'sm:max-w-xl',
             )}
           >
             <div className="flex items-start justify-between gap-4 border-b border-white/8 px-5 py-4 sm:px-6">
@@ -365,10 +366,10 @@ export function ProgressBar({ value, className }: { value: number; className?: s
   return (
     <div className={cx('h-1.5 w-full overflow-hidden rounded-full bg-white/8', className)}>
       <motion.div
-        className="h-full rounded-full bg-[linear-gradient(90deg,var(--accent),var(--accent-soft))]"
-        initial={{ width: 0 }}
-        animate={{ width: `${Math.min(100, Math.max(0, value))}%` }}
-        transition={{ duration: 0.9, ease: [0.22, 1, 0.36, 1] }}
+        className="h-full w-full origin-left rounded-full bg-[linear-gradient(90deg,var(--accent),var(--accent-soft))]"
+        initial={{ scaleX: 0 }}
+        animate={{ scaleX: Math.min(1, Math.max(0, value / 100)) }}
+        transition={{ type: 'spring', stiffness: 140, damping: 24 }}
       />
     </div>
   )

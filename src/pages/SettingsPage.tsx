@@ -17,10 +17,12 @@ import {
   Sparkles,
   Trash2,
   Upload,
+  UserRound,
   Volume2,
 } from 'lucide-react'
 import type { Accent, Category } from '../types'
 import { useStore } from '../store/AppStore'
+import { useUi } from '../store/UiProvider'
 import { CategoryCreator } from '../components/CategoryCreator'
 import { ICONS, categoryIcon } from '../lib/icons'
 import { CATEGORY_COLORS, CATEGORY_ICONS } from '../lib/defaults'
@@ -66,6 +68,7 @@ export function SettingsPage() {
   const [permission, setPermission] = useState(() => notificationPermission())
   const [confirmClear, setConfirmClear] = useState(false)
   const [importMessage, setImportMessage] = useState('')
+  const { navigate } = useUi()
 
   const beginEdit = (category: Category) => {
     setEditing(category.id)
@@ -116,39 +119,50 @@ export function SettingsPage() {
       <div>
         <h1 className="font-display text-[26px] font-light tracking-tight text-white sm:text-[30px]">Settings</h1>
         <p className="mt-1 text-[12px] font-light text-mist-500">
-          Shape Hanami around how you like to work. Everything is stored in your PostgreSQL account.
+          Shape Hanami around how you like to work. Everything is saved to this device.
         </p>
       </div>
 
       <section className="glass rounded-2xl p-4">
         <SectionHeading
           title="Account"
-          subtitle="Your garden belongs to this account and syncs from PostgreSQL"
+          subtitle="Your garden belongs to this account and is saved on this device"
           icon={<ShieldCheck size={12} />}
         />
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="truncate text-[12.5px] text-mist-200">{user?.email ?? 'Signed in'}</p>
+            <p className="truncate text-[12.5px] text-mist-200">
+              {user ? `@${user.username}` : 'Signed in'}
+            </p>
+            <p className="mt-0.5 truncate text-[11px] text-mist-500">{user?.email}</p>
             <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10.5px] text-mist-500">
               <SyncBadge />
               {sync.pending > 0 && <span>· {sync.pending} queued</span>}
             </p>
             <p className="mt-1.5 max-w-md text-[10.5px] font-light leading-relaxed text-mist-600">
-              Tasks, reminders, notes, deadlines and trees live in PostgreSQL behind Row Level
-              Security. The browser only keeps a cache so the garden opens offline.
+              Tasks, reminders, notes, deadlines and trees are saved for this account in this
+              browser. Your profile picture and bio live here too.
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
             <Button
               size="sm"
               variant="soft"
+              icon={<UserRound size={13} />}
+              onClick={() => navigate('profile')}
+            >
+              View profile
+            </Button>
+            <Button
+              size="sm"
+              variant="soft"
               icon={<RefreshCw size={13} />}
               onClick={() => {
                 void reload()
-                pushToast('Refreshing', 'Reading the latest copy from your database.', 'info')
+                pushToast('Refreshing', 'Reading the latest copy from this device.', 'info')
               }}
             >
-              Reload from database
+              Reload
             </Button>
             <Button size="sm" variant="ghost" icon={<LogOut size={13} />} onClick={() => void signOut()}>
               Sign out
@@ -451,8 +465,8 @@ export function SettingsPage() {
             <p className="font-display text-[16px] font-light text-white">Hanami</p>
             <p className="mt-0.5 text-[11px] font-light leading-relaxed text-mist-500">
               A quiet spring garden for your tasks. Categories, notes, reminder history, completion
-              records and your cherry grove persist in your own Supabase PostgreSQL database, and
-              reappear on every device you sign in from.
+              records and your cherry grove are saved for your account on this device, and your
+              profile is visible to other gardeners here.
             </p>
             <p className="mt-1.5 flex items-center gap-1.5 text-[10.5px] text-mist-600">
               <Info size={10} /> Version 1.0 · {state.trees.length} trees standing

@@ -1,18 +1,21 @@
-import { AnimatePresence, MotionConfig, motion } from 'framer-motion'
+import type { ReactNode } from 'react'
+import { MotionConfig } from 'framer-motion'
 import { Flower2 } from 'lucide-react'
 import { AppProvider, useStore } from './store/AppStore'
 import { UiProvider, useUi } from './store/UiProvider'
 import { Layout } from './components/Layout'
 import { TaskFormModal } from './components/TaskForm'
 import { TaskDetailModal } from './components/TaskDetail'
-import { AuthScreen, LoadErrorScreen, SetupScreen } from './components/AuthGate'
+import { AuthScreen, LoadErrorScreen } from './components/AuthGate'
 import { HomePage } from './pages/Home'
 import { TasksPage } from './pages/Tasks'
 import { CalendarPage } from './pages/CalendarPage'
 import { ForestPage } from './pages/ForestPage'
 import { AnalyticsPage } from './pages/AnalyticsPage'
 import { SettingsPage } from './pages/SettingsPage'
-import { isSupabaseConfigured } from './lib/supabase'
+import { ProfilePage } from './pages/ProfilePage'
+import { PeoplePage } from './pages/PeoplePage'
+import { ArenaPage } from './pages/ArenaPage'
 
 function BootScreen({ label = 'waking the garden' }: { label?: string }) {
   return (
@@ -40,11 +43,32 @@ function PageRouter() {
       return <ForestPage />
     case 'analytics':
       return <AnalyticsPage />
+    case 'arena':
+      return <ArenaPage />
+    case 'people':
+      return <PeoplePage />
+    case 'profile':
+      return <ProfilePage />
     case 'settings':
       return <SettingsPage />
     default:
       return <HomePage />
   }
+}
+
+/**
+ * The page unrolls from the top instead of cross-fading.
+ *
+ * Deliberately no AnimatePresence: waiting for an exit animation before the
+ * next page mounts can leave the shell empty if the exit hand-off is dropped
+ * (fast tab switches, WebViews). The new page mounts immediately and only
+ * animates in (pure CSS, so it degrades to "visible" rather than "clipped"),
+ * which means content can never go missing.
+ */
+function PageTransition({ children }: { children: ReactNode }) {
+  return (
+    <div className="page-enter">{children}</div>
+  )
 }
 
 function Shell() {
@@ -54,17 +78,9 @@ function Shell() {
   return (
     <MotionConfig reducedMotion={state.settings.reducedMotion ? 'always' : 'user'}>
       <Layout>
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.div
-            key={page}
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -6 }}
-            transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
-          >
-            <PageRouter />
-          </motion.div>
-        </AnimatePresence>
+        <PageTransition key={page}>
+          <PageRouter />
+        </PageTransition>
       </Layout>
       <TaskFormModal />
       <TaskDetailModal />
@@ -72,11 +88,10 @@ function Shell() {
   )
 }
 
-/** Blocks the app until a session exists and the workspace has been loaded. */
+/** Blocks the app until an account session exists and the garden has loaded. */
 function Gate() {
   const { authChecked, authenticated, ready, loadError, reload } = useStore()
 
-  if (!isSupabaseConfigured) return <SetupScreen />
   if (!authChecked) return <BootScreen label="checking your garden" />
   if (!authenticated) return <AuthScreen />
   if (loadError) return <LoadErrorScreen message={loadError} onRetry={() => void reload()} />

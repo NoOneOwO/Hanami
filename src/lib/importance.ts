@@ -23,7 +23,7 @@ export const LEVEL_HINT: Record<ImportanceLevel, string> = {
   insane: 'A defining task. Grows the mythical tree.',
 }
 
-/** Blossom-spring palette: sage → gold → rose → violet. */
+/** Blossom-spring palette: sage, gold, rose, violet. */
 export const LEVEL_COLOR: Record<ImportanceLevel, string> = {
   easy: '#8fae82',
   medium: '#d4a95f',
